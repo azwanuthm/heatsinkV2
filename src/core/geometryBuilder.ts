@@ -14,8 +14,9 @@ export interface BuiltAssembly {
 }
 
 /**
- * Membina satu bilah kipas 3D (lofted NACA 4412) berpaksi pada paksi-Y menegak
- * (udara mengalir dari +Y ke -Y, bilah memanjang sepanjang +X).
+ * Membina satu bilah kipas 3D (lofted NACA 4412) berpaksi pada paksi-Y menegak.
+ * Putaran CW dari atas (+Y) menggerakkan bilah pada +X ke arah +Z,
+ * dengan Leading Edge (bulat) di hadapan-atas (+Z, +Y) dan menolak udara ke -Y.
  */
 function createLoftedBladeGeometry(
   params: SlimCoolerParams,
@@ -62,8 +63,8 @@ function createLoftedBladeGeometry(
     const thicknessBoost = 1.15;
 
     for (let p = 0; p < ptsPerRing; p++) {
-      // Pusatkan kord pada x = 0.42
-      const lx = (profile[p].x - 0.42) * effChord;
+      // Terbalikkan paksi kord (0.42 - x) supaya Leading Edge (x=0) berada di +Z (hadapan)
+      const lx = (0.42 - profile[p].x) * effChord;
       const ly = profile[p].y * effChord * thicknessBoost;
 
       // Putarkan kord mengikut sudut pitch (twist) dalam satah Z-Y
@@ -74,7 +75,7 @@ function createLoftedBladeGeometry(
     }
   }
 
-  // Sambungkan cincin menjadi segitiga (quads -> 2 triangles)
+  // Sambungkan cincin menjadi segitiga (winding order diselaraskan untuk outward normals)
   for (let s = 0; s < spanSteps; s++) {
     const ring0 = s * ptsPerRing;
     const ring1 = (s + 1) * ptsPerRing;
@@ -84,12 +85,12 @@ function createLoftedBladeGeometry(
       const b = ring1 + p;
       const c = ring1 + pNext;
       const d = ring0 + pNext;
-      indices.push(a, b, c);
-      indices.push(a, c, d);
+      indices.push(a, c, b);
+      indices.push(a, d, c);
     }
   }
 
-  // Tutup hujung bilah (tip cap)
+  // Tutup hujung bilah (tip cap dengan outward normals)
   const tipRingStart = spanSteps * ptsPerRing;
   const tipCenterIdx = positions.length / 3;
   let cx = 0, cy = 0, cz = 0;
@@ -101,7 +102,7 @@ function createLoftedBladeGeometry(
   positions.push(cx / ptsPerRing, cy / ptsPerRing, cz / ptsPerRing);
   for (let p = 0; p < ptsPerRing; p++) {
     const pNext = (p + 1) % ptsPerRing;
-    indices.push(tipRingStart + p, tipCenterIdx, tipRingStart + pNext);
+    indices.push(tipRingStart + p, tipRingStart + pNext, tipCenterIdx);
   }
 
   const geom = new THREE.BufferGeometry();

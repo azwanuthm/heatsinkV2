@@ -1,14 +1,23 @@
 import { MATERIALS } from '../config/slimPresets';
-import { evaluateEmbeddedFan, AIR_DENSITY } from './fanPhysics';
+import {
+  AIR_DENSITY,
+  CFM_PER_M3S,
+  evaluateEmbeddedFan,
+  evaluateFanAtAxialVelocity,
+} from './fanPhysics';
 import { CoupledThermalResult, PQPoint, SlimCoolerParams } from './types';
 
 const AIR_MU = 1.85e-5;    // Pa·s (kelikatan dinamik udara)
 const AIR_K = 0.0263;      // W/(m·K) (kekonduksian terma udara)
+const AIR_CP = 1007.0;     // J/(kg·K) (muatan haba tentu udara)
 const AIR_PR = 0.71;       // Nombor Prandtl udara
-const CFM_PER_M3S = 2118.88;
 
 /**
- * Enjin Fizik Termal-Bendalir Bersepadu (Coupled Fan P-Q + Fin Channel Thermal Solver)
+ * Enjin Fizik Termal-Bendalir Bersepadu (Setara Fenomena Sebenar SWFS):
+ * 1) Lengkung P-Q Kipas dijana terus daripada BEM pada 25 titik kadar aliran (Hukum Afiniti)
+ * 2) Lengkung Rintangan Sirip menggabungkan geseran laminar berkembang + belokan 90° impingement
+ * 3) Pemindahan Haba menggunakan korelasi Teertstra (developing plate-fin) + kaedah tepat ε-NTU
+ *    (mengambil kira pemanasan udara / rintangan kalorik secara automatik)
  */
 export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResult {
   const mat = MATERIALS[params.materialId];
@@ -22,19 +31,19 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
   const N = params.finCount;
 
   const rPocket = fan.pocketDiameterMm / 2;
-  const rHubBoss = Math.max(6, params.hubRadiusMm * 0.85);
+  const rHubBoss = Math.max(6, params.hubRadiusMm * 0.78);
 
   // 1. Geometri Sirip, Celah & Luas Permukaan Berkesan
   let finGapMm = 2.0;
-  let totalFinLengthMm = 0; // jumlah panjang linear semua segmen sirip
+  let totalFinLengthMm = 0;
   let baseAreaMm2 = 0;
   let finMetalVolMm3 = 0;
   let exitFlowAreaM2 = 1e-4;
-  let avgFlowPathM = 0.025;
+  let avgFlowPathM = 0.022;
 
   if (params.topology === 'square-pocket') {
     baseAreaMm2 = W * L;
-    finGapMm = N > 1 ? Math.max(0.4, (W - N * tFin) / (N - 1)) : W;
+    finGapMm = N > 1 ? Math.max(0.35, (W - N * tFin) / (N - 1)) : W;
 
     const pitch = N > 1 ? (W - tFin) / (N - 1) : 0;
     for (let i = 0; i < N; i++) {
@@ -49,28 +58,25 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
     }
 
     finMetalVolMm3 = totalFinLengthMm * tFin * finH;
-    // Udara masuk paksi melalui kipas dan keluar melalui perimeter sirip (terutama 2 sisi terbuka + celah)
-    const openFraction = Math.min(0.85, finGapMm / (finGapMm + tFin));
+    const openFraction = Math.min(0.88, finGapMm / (finGapMm + tFin));
     const exitPerimeterMm = 2 * Math.PI * rPocket;
-    exitFlowAreaM2 = Math.max(1.5e-4, ((exitPerimeterMm * finH) / 1e6) * openFraction);
-    avgFlowPathM = Math.max(0.012, (0.5 * (W + L) * 0.5 - rPocket * 0.65) / 1000);
+    exitFlowAreaM2 = Math.max(1.2e-4, ((exitPerimeterMm * finH) / 1e6) * openFraction);
+    avgFlowPathM = Math.max(0.012, (0.5 * (W + L) * 0.5 - rPocket * 0.6) / 1000);
   } else {
-    // Topologi Sirip Jejari (Radial)
     const rOuter = W / 2;
     baseAreaMm2 = Math.PI * rOuter * rOuter;
     const radialSpanMm = Math.max(4, rOuter - rPocket);
     totalFinLengthMm = N * radialSpanMm;
 
     const rMid = 0.5 * (rPocket + rOuter);
-    finGapMm = Math.max(0.4, (2 * Math.PI * rMid) / N - tFin);
+    finGapMm = Math.max(0.35, (2 * Math.PI * rMid) / N - tFin);
     finMetalVolMm3 = totalFinLengthMm * tFin * finH;
 
-    const openFraction = Math.min(0.85, finGapMm / (finGapMm + tFin));
-    exitFlowAreaM2 = Math.max(1.5e-4, ((2 * Math.PI * rPocket * finH) / 1e6) * openFraction);
+    const openFraction = Math.min(0.88, finGapMm / (finGapMm + tFin));
+    exitFlowAreaM2 = Math.max(1.2e-4, ((2 * Math.PI * rPocket * finH) / 1e6) * openFraction);
     avgFlowPathM = Math.max(0.012, radialSpanMm / 1000);
   }
 
-  // Luas permukaan pemindahan haba (dua sisi sirip + bahagian atas sirip + tapak terdedah)
   const finSidesAreaMm2 = 2 * totalFinLengthMm * finH;
   const finTopAreaMm2 = totalFinLengthMm * tFin;
   const exposedBaseAreaMm2 = Math.max(
@@ -79,10 +85,9 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
   );
   const surfaceAreaMm2 = finSidesAreaMm2 + finTopAreaMm2 + exposedBaseAreaMm2;
   const surfaceAreaCm2 = surfaceAreaMm2 / 100;
-  const surfaceAreaM2 = surfaceAreaMm2 / 1e6;
 
-  // Jisim logam (gram)
-  const baseVolMm3 = baseAreaMm2 * tb + Math.PI * rHubBoss * rHubBoss * Math.min(6, finH * 0.35);
+  const baseVolMm3 =
+    baseAreaMm2 * tb + Math.PI * rHubBoss * rHubBoss * Math.min(5, finH * 0.25);
   const totalMetalVolM3 = (baseVolMm3 + finMetalVolMm3) / 1e9;
   const massGrams = totalMetalVolM3 * mat.density * 1000;
 
@@ -95,93 +100,145 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
   const kTurn = 1.65;
   const kExpansion = 0.85;
   const kTurb =
-    ((kTurn + kExpansion) * 0.5 * AIR_DENSITY) / Math.max(1e-8, exitFlowAreaM2 * exitFlowAreaM2);
+    ((kTurn + kExpansion) * 0.5 * AIR_DENSITY) /
+    Math.max(1e-8, exitFlowAreaM2 * exitFlowAreaM2);
 
-  // Kerugian geseran laminar Poiseuille di celah sirip sempit
+  // Kerugian geseran laminar Poiseuille di celah sirip
   const rLaminar =
-    (24 * AIR_MU * avgFlowPathM) /
-    Math.max(1e-10, dhM * dhM * exitFlowAreaM2);
+    (24 * AIR_MU * avgFlowPathM) / Math.max(1e-10, dhM * dhM * exitFlowAreaM2);
 
   const calcSysPressure = (qM3s: number) => rLaminar * qM3s + kTurb * qM3s * qM3s;
 
-  // Model Lengkung P-Q Kipas (dengan sedikit lekukan stall pada kadar aliran rendah)
-  const qMaxM3s = Math.max(1e-4, fan.freeDeliveryCFM / CFM_PER_M3S);
-  const pMax = fan.maxStaticPressurePa;
-
-  const calcFanPressure = (qM3s: number) => {
-    const x = Math.min(1, Math.max(0, qM3s / qMaxM3s));
-    // Profil P-Q kipas paksi realistik (sedikit bahu pada x ~ 0.35)
-    const stallDip = 0.14 * Math.exp(-Math.pow((x - 0.32) / 0.16, 2));
-    const p = pMax * (1 - 0.35 * x - 0.65 * x * x - stallDip * (1 - x));
-    return Math.max(0, p);
+  const calcFanPressureAtQ = (qM3s: number) => {
+    const vz = Math.max(0.05, qM3s / fan.sweptAreaM2);
+    return evaluateFanAtAxialVelocity(vz, params).staticPressurePa;
   };
 
-  // 3. Bina Lengkung P-Q (25 titik) & Cari Titik Operasi Sebenar (Bisection)
+  // 3. Bina Lengkung P-Q sebenar daripada BEM (25 titik)
+  const qMaxM3s = Math.max(1e-4, fan.freeDeliveryM3s);
   const pqCurve: PQPoint[] = [];
   const steps = 24;
+  let peakFanP = 0;
+
   for (let i = 0; i <= steps; i++) {
     const q = (i / steps) * qMaxM3s;
+    const pFan = calcFanPressureAtQ(q);
+    if (pFan > peakFanP) peakFanP = pFan;
     pqCurve.push({
       cfm: q * CFM_PER_M3S,
       flowM3s: q,
-      fanPressurePa: calcFanPressure(q),
+      fanPressurePa: pFan,
       sysPressurePa: calcSysPressure(q),
     });
   }
 
-  let lo = 0;
+  // Kemas kini tekanan maksimum sebenar pada lengkung
+  fan.maxStaticPressurePa = Math.max(fan.maxStaticPressurePa, peakFanP);
+
+  // Cari Titik Operasi Sebenar (Persilangan BEM P-Q & Rintangan Sirip)
+  let lo = 0.01 * qMaxM3s;
   let hi = qMaxM3s;
-  for (let iter = 0; iter < 32; iter++) {
+  for (let iter = 0; iter < 30; iter++) {
     const mid = 0.5 * (lo + hi);
-    if (calcFanPressure(mid) > calcSysPressure(mid)) {
+    if (calcFanPressureAtQ(mid) > calcSysPressure(mid)) {
       lo = mid;
     } else {
       hi = mid;
     }
   }
-  const opFlowM3s = 0.5 * (lo + hi);
+  const opFlowM3s = Math.max(1e-5, 0.5 * (lo + hi));
   const opFlowCFM = opFlowM3s * CFM_PER_M3S;
-  const opStaticPressurePa = calcFanPressure(opFlowM3s);
+  const opAxialVelocityMs = opFlowM3s / fan.sweptAreaM2;
+  const opBem = evaluateFanAtAxialVelocity(opAxialVelocityMs, params);
+  const opStaticPressurePa = opBem.staticPressurePa;
   const opChannelVelocityMs = opFlowM3s / Math.max(1e-5, exitFlowAreaM2);
 
-  // 4. Pengiraan Pemindahan Haba Perolakan & Rintangan Terma
-  const reynoldsNumber = (AIR_DENSITY * opChannelVelocityMs * dhM) / AIR_MU;
+  // 4. Kuasa Elektrik (12V DC) & Anggaran Bunyi Akustik (dBA) pada Titik Operasi
+  const shaftPowerOpW = opBem.shaftPowerW;
+  // Motor BLDC kipas slim: kecekapan ~58% + litar pemacu/geseran galas ~0.25 W
+  const electricalPowerW = 0.25 + shaftPowerOpW / 0.58;
+  const current12VA = electricalPowerW / 12.0;
 
-  // Korelasi Nusselt saluran plat selari (berkembang + pergolakan aliran impingemen kipas)
-  const gzInv = (avgFlowPathM / Math.max(1e-5, dhM)) / Math.max(1, reynoldsNumber * AIR_PR);
-  const nuLaminar = 7.54 + (0.03 / Math.max(0.002, gzInv)) / (1 + 0.016 * Math.pow(1 / Math.max(0.002, gzInv), 0.66));
+  // Korelasi akustik berasaskan Tip Speed (U_tip) + penalti stall (+3.5 dBA)
+  const rawDbA =
+    25.0 +
+    48.0 * Math.log10(Math.max(0.25, fan.tipSpeedMs / 8.0)) +
+    (opBem.hasStall ? 3.5 : 0);
+  const noiseDbA = Math.min(68, Math.max(16, rawDbA));
+
+  let noiseLabel: 'Senyap' | 'Sederhana' | 'Bising' | 'Sangat Bising' = 'Senyap';
+  if (noiseDbA >= 44) noiseLabel = 'Sangat Bising';
+  else if (noiseDbA >= 36) noiseLabel = 'Bising';
+  else if (noiseDbA >= 29) noiseLabel = 'Sederhana';
+
+  // 5. Enjin Pemindahan Haba (Teertstra Developing Flow + Kaedah Tepat ε-NTU)
+  const reynoldsNumber = (AIR_DENSITY * opChannelVelocityMs * dhM) / AIR_MU;
+  const flowRegime: 'Laminar' | 'Peralihan' | 'Gelora' =
+    reynoldsNumber > 4000
+      ? 'Gelora'
+      : reynoldsNumber > 2300
+      ? 'Peralihan'
+      : 'Laminar';
+
+  // Korelasi Teertstra / Muzychka-Yovanovich untuk saluran sirip plat selari
+  const reB = (AIR_DENSITY * opChannelVelocityMs * finGapM) / AIR_MU;
+  const reStar = Math.max(0.01, reB * (finGapM / avgFlowPathM));
+  const termFullyDev = Math.pow((reStar * AIR_PR) / 2.0, -3);
+  const termDeveloping = Math.pow(
+    0.664 *
+      Math.sqrt(reStar) *
+      Math.pow(AIR_PR, 1 / 3) *
+      Math.sqrt(1 + 3.65 / Math.sqrt(reStar)),
+    -3
+  );
+  const nuLaminarTeertstra = Math.pow(termFullyDev + termDeveloping, -1 / 3);
+
+  // Peralihan ke korelasi gelora jika Re > 2300
   const nuTurb =
     reynoldsNumber > 2300
-      ? 0.023 * Math.pow(reynoldsNumber, 0.8) * Math.pow(AIR_PR, 0.4)
-      : nuLaminar;
-  const impingementBoost = 1.22; // kesan pusaran udara kipas embedded
-  const nu = Math.min(65, Math.max(4.5, (reynoldsNumber > 2300 ? nuTurb : nuLaminar) * impingementBoost));
+      ? 0.023 * Math.pow(reynoldsNumber, 0.8) * Math.pow(AIR_PR, 0.4) * (finGapM / dhM)
+      : nuLaminarTeertstra;
 
-  const convectionH = Math.min(220, Math.max(12, (nu * AIR_K) / Math.max(1e-4, dhM)));
+  const impingementBoost = 1.15; // kesan pusaran aliran paksi kipas embedded
+  const nuB =
+    (reynoldsNumber > 2300 ? Math.max(nuLaminarTeertstra, nuTurb) : nuLaminarTeertstra) *
+    impingementBoost;
+
+  const convectionH = Math.min(260, Math.max(8, (nuB * AIR_K) / Math.max(1e-4, finGapM)));
 
   // Kecekapan sirip (Fin Efficiency)
   const mParam = Math.sqrt((2 * convectionH) / Math.max(1e-4, mat.kThermal * (tFin / 1000)));
   const mL = mParam * finHM;
   const finEff = mL > 0.01 ? Math.tanh(mL) / mL : 1.0;
 
-  // Luas berkesan = A_base + eta_f * A_fins
   const aFinM2 = (finSidesAreaMm2 + finTopAreaMm2) / 1e6;
   const aBaseM2 = exposedBaseAreaMm2 / 1e6;
   const effectiveAreaM2 = Math.max(1e-4, aBaseM2 + finEff * aFinM2);
 
-  // Rintangan perolakan + konduksi tapak + penyebaran (spreading resistance)
-  const rConv = 1 / (convectionH * effectiveAreaM2);
-  const rBaseCond = (tb / 1000) / (mat.kThermal * Math.max(1e-4, baseAreaMm2 / 1e6));
-  const rSpread = 0.085 * (200 / mat.kThermal); // anggaran spreading daripada die 25x25mm
-  const thermalResistance = rConv + rBaseCond + rSpread;
+  // Kaedah Tepat ε-NTU (Menggabungkan rintangan perolakan + pemanasan udara kalorik)
+  const mDotKgS = Math.max(1e-5, AIR_DENSITY * opFlowM3s);
+  const cAirWPerK = mDotKgS * AIR_CP;
+  const ntu = (convectionH * effectiveAreaM2) / cAirWPerK;
+  const effectiveness = 1 - Math.exp(-ntu);
+  const rConvCaloric = 1 / Math.max(1e-4, cAirWPerK * effectiveness);
 
-  const timResistance = 0.12; // Thermal paste standard (°C/W)
+  // Kenaikan suhu udara pukal (mudah disahkan dalam SWFS Outlet Goal)
+  const airTempRiseC = params.tdpWatts / cAirWPerK;
+  const airOutletTempC = params.ambientTempC + airTempRiseC;
+
+  // Rintangan konduksi tapak + penyebaran (Lee-Song-Au approximation untuk die ~28x28mm)
+  const rBaseCond = (tb / 1000) / (mat.kThermal * Math.max(1e-4, baseAreaMm2 / 1e6));
+  const thicknessSpreadFactor = Math.max(0.55, Math.min(1.35, 5.0 / Math.max(2.0, tb)));
+  const rSpread = 0.075 * (200 / mat.kThermal) * thicknessSpreadFactor;
+
+  const thermalResistance = rConvCaloric + rBaseCond + rSpread;
+  const timResistance = 0.08; // Pes terma standard (~0.08 °C/W)
   const junctionTempC =
     params.ambientTempC + params.tdpWatts * (thermalResistance + timResistance);
   const thermalMarginC = params.tMaxJunctionC - junctionTempC;
 
-  // 5. Status & DFM
-  const aspectRatio = finH / Math.max(0.4, finGapMm);
+  // 6. Status, DFM & Mesej Diagnostik
+  const aspectRatio = finH / Math.max(0.35, finGapMm);
   let dfmMethod = 'Extrusion + CNC Pocket';
   if (params.topology === 'radial') {
     dfmMethod = finGapMm < 1.3 ? 'Skived Radial Fin' : 'Radial Extrusion + Lathe';
@@ -196,29 +253,44 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
     thermalMessage = `Amaran Terma! Tj (${junctionTempC.toFixed(1)}°C) melebihi had ${params.tMaxJunctionC}°C`;
   } else if (thermalMarginC < 10) {
     thermalStatus = 'warning';
-    thermalMessage = `Margin terma nipis (+${thermalMarginC.toFixed(1)}°C) — tingkatkan RPM atau sirip`;
+    thermalMessage = `Margin terma nipis (+${thermalMarginC.toFixed(1)}°C) — tingkatkan RPM atau luas sirip`;
   }
 
-  const aeroStatus = fan.hasStallRisk ? 'stall-risk' : 'stable';
-  const aeroMessage = fan.hasStallRisk
-    ? `Risiko stall dikesan (α maks ${fan.maxAlphaDeg.toFixed(1)}°) — aktifkan Auto-Twist`
-    : `Aliran bilah stabil (α maks ${fan.maxAlphaDeg.toFixed(1)}° — tiada risiko stall)`;
+  const aeroStatus = opBem.hasStall ? 'stall-risk' : 'stable';
+  const aeroMessage = opBem.hasStall
+    ? `Risiko stall pada titik operasi (α maks ${opBem.maxAlphaDeg.toFixed(1)}°) — semak twist atau RPM`
+    : `Aliran bilah stabil pada titik operasi (α maks ${opBem.maxAlphaDeg.toFixed(1)}°)`;
 
   return {
-    fan,
+    fan: {
+      ...fan,
+      stations: opBem.stations,
+      maxAlphaDeg: opBem.maxAlphaDeg,
+      hasStallRisk: opBem.hasStall,
+    },
     pqCurve,
     opFlowM3s,
     opFlowCFM,
     opStaticPressurePa,
     opChannelVelocityMs,
+    opAxialVelocityMs,
+    opStalled: opBem.hasStall,
+    shaftPowerOpW,
+    electricalPowerW,
+    current12VA,
+    noiseDbA,
+    noiseLabel,
     finHeightMm: finH,
     finGapMm,
     aspectRatio,
     surfaceAreaCm2,
     massGrams,
     reynoldsNumber,
+    flowRegime,
     convectionH,
     finEfficiencyPct: finEff * 100,
+    airTempRiseC,
+    airOutletTempC,
     thermalResistance,
     timResistance,
     junctionTempC,

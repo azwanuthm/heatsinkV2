@@ -31,7 +31,7 @@ export interface SlimCoolerParams {
   finThicknessMm: number;    // 0.4 - 4.0 mm
   cableSlot: boolean;        // Alur kabel pada sirip
 
-  // Kipas Embedded & Aerodinamik Terperinci (Gaya PC Fan Studio)
+  // Kipas Embedded & Aerodinamik Terperinci
   rpm: number;               // 600 - 8000 RPM
   targetVz: number;          // 1.0 - 12.0 m/s
   autoTwist: boolean;        // Mod Auto-Twist (Free Vortex)
@@ -90,6 +90,7 @@ export interface FanPerformance {
   hubToTipRatio: number;
   sweptAreaM2: number;
   tipSpeedMs: number;
+  freeDeliveryM3s: number;
   freeDeliveryCFM: number;
   maxStaticPressurePa: number;
   shaftPowerW: number;
@@ -102,25 +103,41 @@ export interface CoupledThermalResult {
   fan: FanPerformance;
   pqCurve: PQPoint[];
 
+  // Titik Operasi Sebenar (Persilangan BEM P-Q vs Rintangan Sirip)
   opFlowM3s: number;
   opFlowCFM: number;
   opStaticPressurePa: number;
   opChannelVelocityMs: number;
+  opAxialVelocityMs: number;
+  opStalled: boolean;
 
+  // Kuasa Elektrik (12V DC) & Akustik
+  shaftPowerOpW: number;
+  electricalPowerW: number;
+  current12VA: number;
+  noiseDbA: number;
+  noiseLabel: 'Senyap' | 'Sederhana' | 'Bising' | 'Sangat Bising';
+
+  // Metrik Geometri Heatsink
   finHeightMm: number;
   finGapMm: number;
   aspectRatio: number;
   surfaceAreaCm2: number;
   massGrams: number;
 
+  // Prestasi Termal & Aliran Bendalir (Setara SWFS)
   reynoldsNumber: number;
+  flowRegime: 'Laminar' | 'Peralihan' | 'Gelora';
   convectionH: number;
   finEfficiencyPct: number;
-  thermalResistance: number;
-  timResistance: number;
-  junctionTempC: number;
+  airTempRiseC: number;        // Delta T_air = TDP / (m_dot * Cp)
+  airOutletTempC: number;      // T_out = T_amb + Delta T_air
+  thermalResistance: number;   // R_hs (e-NTU conv+caloric + base + spreading)
+  timResistance: number;       // R_TIM
+  junctionTempC: number;       // T_j
   thermalMarginC: number;
 
+  // Status & Pengesyoran
   thermalStatus: 'optimum' | 'warning' | 'critical';
   thermalMessage: string;
   aeroStatus: 'stable' | 'stall-risk';

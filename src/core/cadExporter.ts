@@ -92,10 +92,6 @@ async function initOpenCascade(): Promise<any> {
   return OC;
 }
 
-/**
- * Membina dawai keratan aerofoil 3D (mm) pada stesen jejari u untuk OpenCascade Loft.
- * Paksi-Z ialah tegak ke atas (+Z). Putaran CW dari atas menggerakkan +X ke arah -Y.
- */
 function makeBladeSectionWire(
   u: number,
   params: SlimCoolerParams,
@@ -108,7 +104,6 @@ function makeBladeSectionWire(
   const f = Math.max(0, Math.min(1, u));
   const r = Math.max(3, params.hubRadiusMm + u * params.bladeSpanMm);
 
-  // Interpolasi sudut twist daripada stesen BEM
   const scaled = f * (stations.length - 1);
   const i0 = Math.min(stations.length - 1, Math.floor(scaled));
   const i1 = Math.min(stations.length - 1, i0 + 1);
@@ -135,7 +130,6 @@ function makeBladeSectionWire(
     const lx = (0.45 - x) * effChord;
     const ly = y * effChord;
 
-    // tang positif = arah putaran CW (menuju -Y dalam satah XY)
     const tang = lx * Math.cos(twistRad) - ly * Math.sin(twistRad) + sweepMm;
     const zLocal = lx * Math.sin(twistRad) + ly * Math.cos(twistRad);
 
@@ -157,9 +151,6 @@ function makeBladeSectionWire(
   return wire.wrapped;
 }
 
-/**
- * Membina pepejal satu bilah NURBS menggunakan OpenCascade ThruSections (Loft)
- */
 function buildLoftedBladeSolid(
   oc: any,
   params: SlimCoolerParams,
@@ -171,7 +162,6 @@ function buildLoftedBladeSolid(
   assembleWire: any
 ) {
   const thru = new oc.BRepOffsetAPI_ThruSections(true, false, 1e-3);
-  // Mulakan pada u = -0.04 (sedikit di dalam hab) supaya Boolean fuse kukuh
   const uStations = [-0.04, 0.08, 0.25, 0.45, 0.65, 0.85, 1.0];
 
   for (const u of uStations) {
@@ -230,9 +220,6 @@ export async function exportMultiBodySTEP(params: SlimCoolerParams): Promise<voi
   const rotorCenterZ = tb + bossH + rotorH / 2 + 1.0;
   const maxBladeH = Math.max(4, rotorH - 1.2);
 
-  // =========================================================
-  // 1. BADAN HEATSINK (Paksi Z = menegak)
-  // =========================================================
   let heatSink: any;
 
   if (params.topology === 'square-pocket') {
@@ -243,7 +230,6 @@ export async function exportMultiBodySTEP(params: SlimCoolerParams): Promise<voi
       const fin = makeBaseBox(tFin, L, finH).translate([xPos, 0, tb]);
       heatSink = heatSink.fuse(fin);
     }
-    // Potong poket bulat (Boolean Cut) untuk kipas embedded
     const pocketCut = makeCylinder(rPocket, finH + 2, [0, 0, tb], [0, 0, 1]);
     heatSink = heatSink.cut(pocketCut);
   } else {
@@ -260,13 +246,9 @@ export async function exportMultiBodySTEP(params: SlimCoolerParams): Promise<voi
     }
   }
 
-  // Tambah tapak hab motor (hub boss) pada heatsink
   const hubBoss = makeCylinder(rHubBoss, bossH, [0, 0, tb], [0, 0, 1]);
   heatSink = heatSink.fuse(hubBoss);
 
-  // =========================================================
-  // 2. JASAD ROTOR PENUH (Hab + Bilah Lofted NURBS + Barrier Ring)
-  // =========================================================
   let rotorBody = makeCylinder(
     rHub,
     rotorH,
@@ -312,13 +294,9 @@ export async function exportMultiBodySTEP(params: SlimCoolerParams): Promise<voi
     rotorBody = rotorBody.fuse(ringSolid);
   }
 
-  // =========================================================
-  // 3. JASAD CIP SILIKON DI BAWAH TAPAK
-  // =========================================================
   const dieW = Math.min(W * 0.42, 36);
   const chipBody = makeBaseBox(dieW, dieW, 2.2).translate([0, 0, -2.2]);
 
-  // Gabung ketiga-tiga jasad sebagai Multi-Body Compound
   const compound = makeCompound([heatSink, rotorBody, chipBody]);
   const blob = compound.blobSTEP();
 

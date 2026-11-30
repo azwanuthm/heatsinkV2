@@ -1,11 +1,12 @@
 import { FanPerformance, SlimCoolerParams, StationResult } from './types';
 
 export const AIR_DENSITY = 1.184; // kg/m^3 pada ~25-30°C
+export const CFM_PER_M3S = 2118.88;
 
 /**
- * Polar aerofoil Low-Re dengan kesan stall
+ * Polar aerofoil Low-Re dengan kesan stall yang licin dan realistik
  */
-export function getNaca4412Polar(
+export function getLowRePolar(
   alphaDeg: number,
   camberPct = 6.0
 ): { cl: number; cd: number; stalled: boolean } {
@@ -20,7 +21,7 @@ export function getNaca4412Polar(
 
   if (alphaDeg > stallAngle) {
     const excess = alphaDeg - stallAngle;
-    const cl = Math.max(0.42, 1.55 - 0.085 * excess);
+    const cl = Math.max(0.38, 1.55 - 0.085 * excess);
     const cd = 0.08 + 0.018 * excess;
     return { cl, cd, stalled: true };
   }
@@ -56,7 +57,6 @@ export function getThinAirfoilPoints(
         0.2843 * x * x * x -
         0.1015 * x * x * x * x);
 
-    // Garis camber arka bulat
     const yc = 4 * f * x * (1 - x);
     const dycDx = 4 * f * (1 - 2 * x);
     const theta = Math.atan(dycDx);
@@ -70,17 +70,14 @@ export function getThinAirfoilPoints(
 
 /**
  * Lengkungan sapuan sabit (Sweep) dalam mm.
- * Positif = Forward Sweep (ke hadapan mengikut arah putaran +Z).
- * Negatif = Backward Sweep (ke belakang -Z).
+ * Positif = Forward Sweep (ke hadapan mengikut arah putaran).
  */
 export function getBladeSweepMm(u: number, params: SlimCoolerParams): number {
   const uPos = Math.max(0, u);
   if (params.sweepMode === 'straight') return 0;
   if (params.sweepMode === 'forward') {
-    // Sabit licin progresif terus ke hujung bilah (tiada patah balik)
     return params.sweepMm * Math.pow(uPos, 1.55);
   }
-  // 'progressive' (Gaya Noctua NF-A12x25): undur sedikit di pangkal, sapu kuat ke hadapan di hujung
   return (
     params.sweepMm *
     (-0.45 * Math.sin(Math.PI * uPos) + 1.15 * Math.pow(uPos, 2.2))
@@ -97,18 +94,23 @@ export function getStationChordMm(u: number, params: SlimCoolerParams): number {
 }
 
 /**
- * Analisis BEM 7-stesen untuk rotor kipas profil slim
+ * Menilai prestasi BEM kipas pada sebarang halaju paksi Vz (m/s).
+ * Menghasilkan tekanan statik (Pa), kuasa aci (W), dan status stall sebenar.
  */
-export function evaluateEmbeddedFan(params: SlimCoolerParams): FanPerformance {
+export function evaluateFanAtAxialVelocity(
+  vzMs: number,
+  params: SlimCoolerParams
+): {
+  staticPressurePa: number;
+  shaftPowerW: number;
+  hasStall: boolean;
+  maxAlphaDeg: number;
+  stations: StationResult[];
+} {
   const rHubM = params.hubRadiusMm / 1000;
   const rTipM = (params.hubRadiusMm + params.bladeSpanMm) / 1000;
-  const fanDiameterMm = (params.hubRadiusMm + params.bladeSpanMm) * 2;
-  const ringExtraMm = params.barrierRing ? 2.4 : 0;
-  const pocketDiameterMm = fanDiameterMm + ringExtraMm + 2 * params.tipClearanceMm;
   const omega = (params.rpm * 2 * Math.PI) / 60;
-
   const sweptAreaM2 = Math.max(1e-5, Math.PI * (rTipM * rTipM - rHubM * rHubM));
-  const tipSpeedMs = omega * rTipM;
 
   const stationCount = 7;
   const drM = (rTipM - rHubM) / stationCount;
@@ -122,42 +124,55 @@ export function evaluateEmbeddedFan(params: SlimCoolerParams): FanPerformance {
     'Hujung (Tip)',
   ];
 
+  // Kerugian kelegaan hujung dikurangkan jika Barrier Ring (Axial-Tech) aktif
+  const clearanceRatio = params.tipClearanceMm / Math.max(8, params.bladeSpanMm);
+  const ringBonus = params.barrierRing ? 0.55 : 1.0;
+  const tipLossFactor = Math.max(0.65, 1 - 1.35 * clearanceRatio * ringBonus);
+
+  // Kekangan unjuran ketinggian rotor slim terhadap kord berkesan
+  const maxBladeHM = Math.max(0.004, (params.rotorHeightMm - 1.2) / 1000);
+
   const stations: StationResult[] = [];
   let totalThrustN = 0;
   let totalTorqueNm = 0;
   let maxAlphaDeg = -90;
-  let hasStallRisk = false;
+  let hasStall = false;
 
-  // Kerugian kelegaan hujung dikurangkan jika Barrier Ring (Axial-Tech) diaktifkan
-  const clearanceRatio = params.tipClearanceMm / Math.max(8, params.bladeSpanMm);
-  const ringBonus = params.barrierRing ? 0.55 : 1.0;
-  const tipLossFactor = Math.max(0.65, 1 - 1.35 * clearanceRatio * ringBonus);
+  const vzSafe = Math.max(0.05, vzMs);
 
   for (let i = 0; i < stationCount; i++) {
     const f = i / (stationCount - 1);
     const rMm = params.hubRadiusMm + f * params.bladeSpanMm;
     const rM = rMm / 1000;
+    const uSpeed = omega * rM;
 
-    const chordMm = getStationChordMm(f, params);
-    const chordM = chordMm / 1000;
+    // Sudut bilah (twist): Auto-Twist direka pada targetVz, atau manual Root->Tip
+    let twistDeg: number;
+    if (params.autoTwist) {
+      const phiDesignDeg = (Math.atan2(params.targetVz, Math.max(0.1, uSpeed)) * 180) / Math.PI;
+      twistDeg = Math.min(72, Math.max(8, phiDesignDeg + params.targetAlphaDeg));
+    } else {
+      twistDeg = params.rootTwistDeg + (params.tipTwistDeg - params.rootTwistDeg) * f;
+    }
+
+    const twistRad = (twistDeg * Math.PI) / 180;
+    const rawChordM = getStationChordMm(f, params) / 1000;
+    const projectedH = rawChordM * Math.sin(twistRad);
+    const chordM = projectedH > maxBladeHM ? (rawChordM * maxBladeHM) / projectedH : rawChordM;
+    const chordMm = chordM * 1000;
+
     const camberPct =
       params.camberRootPct + (params.camberTipPct - params.camberRootPct) * f;
 
-    const uSpeed = omega * rM;
-    const vzSpeed = Math.max(0.2, params.targetVz);
-    const wSpeed = Math.hypot(uSpeed, vzSpeed);
-    const phiRad = Math.atan2(vzSpeed, uSpeed);
+    const phiRad = Math.atan2(vzSafe, Math.max(0.1, uSpeed));
     const phiDeg = (phiRad * 180) / Math.PI;
-
-    const twistDeg = params.autoTwist
-      ? Math.min(72, Math.max(8, phiDeg + params.targetAlphaDeg))
-      : params.rootTwistDeg + (params.tipTwistDeg - params.rootTwistDeg) * f;
     const alphaDeg = twistDeg - phiDeg;
 
-    const { cl, cd, stalled } = getNaca4412Polar(alphaDeg, camberPct);
+    const { cl, cd, stalled } = getLowRePolar(alphaDeg, camberPct);
     if (alphaDeg > maxAlphaDeg) maxAlphaDeg = alphaDeg;
-    if (stalled) hasStallRisk = true;
+    if (stalled) hasStall = true;
 
+    const wSpeed = Math.hypot(uSpeed, vzSafe);
     const qDyn = 0.5 * AIR_DENSITY * wSpeed * wSpeed;
     const dL = qDyn * chordM * cl * drM;
     const dD = qDyn * chordM * cd * drM;
@@ -169,7 +184,7 @@ export function evaluateEmbeddedFan(params: SlimCoolerParams): FanPerformance {
     const dQ =
       params.bladeCount * (dL * Math.sin(phiRad) + dD * Math.cos(phiRad)) * rM;
 
-    totalThrustN += Math.max(0, dT);
+    totalThrustN += dT;
     totalTorqueNm += Math.max(0, dQ);
 
     stations.push({
@@ -179,7 +194,7 @@ export function evaluateEmbeddedFan(params: SlimCoolerParams): FanPerformance {
       rMm,
       chordMm,
       uSpeed,
-      vzSpeed,
+      vzSpeed: vzSafe,
       wSpeed,
       phiDeg,
       alphaDeg,
@@ -190,23 +205,61 @@ export function evaluateEmbeddedFan(params: SlimCoolerParams): FanPerformance {
     });
   }
 
-  const midChord = getStationChordMm(0.5, params);
-  const solidity =
-    (params.bladeCount * midChord) /
-    (2 * Math.PI * (params.hubRadiusMm + params.bladeSpanMm * 0.5 || 1));
-  const slimHeightFactor = Math.min(1.15, Math.max(0.58, params.rotorHeightMm / 16));
-
-  const designFlowM3s = sweptAreaM2 * params.targetVz;
-  const freeDeliveryM3s = designFlowM3s * 1.48;
-  const freeDeliveryCFM = freeDeliveryM3s * 2118.88;
-
-  const designDeltaP = Math.max(3, totalThrustN / sweptAreaM2);
-  const maxStaticPressurePa = Math.max(
-    6,
-    designDeltaP * (1.75 + 0.45 * Math.min(1.3, solidity)) * slimHeightFactor
-  );
-
+  // Tekanan statik bersih daripada tujahan BEM (dengan kesan solidity bilah)
+  const staticPressurePa = Math.max(0, totalThrustN / sweptAreaM2);
   const shaftPowerW = totalTorqueNm * omega;
+
+  return {
+    staticPressurePa,
+    shaftPowerW,
+    hasStall,
+    maxAlphaDeg,
+    stations,
+  };
+}
+
+/**
+ * Penilaian penuh kipas embedded: mencari Aliran Bebas (Q_max) dan Tekanan Shutoff (DeltaP_max)
+ * secara terus daripada persamaan BEM mengikut Hukum Afiniti Kipas.
+ */
+export function evaluateEmbeddedFan(params: SlimCoolerParams): FanPerformance {
+  const rHubM = params.hubRadiusMm / 1000;
+  const rTipM = (params.hubRadiusMm + params.bladeSpanMm) / 1000;
+  const fanDiameterMm = (params.hubRadiusMm + params.bladeSpanMm) * 2;
+  const ringExtraMm = params.barrierRing ? 2.4 : 0;
+  const pocketDiameterMm = fanDiameterMm + ringExtraMm + 2 * params.tipClearanceMm;
+  const omega = (params.rpm * 2 * Math.PI) / 60;
+
+  const sweptAreaM2 = Math.max(1e-5, Math.PI * (rTipM * rTipM - rHubM * rHubM));
+  const tipSpeedMs = omega * rTipM;
+
+  // 1. Cari halaju aliran bebas (Vz_free) di mana DeltaP_fan merentasi 0 Pa
+  let vzFree = 0.5;
+  const stepVz = Math.max(0.15, tipSpeedMs * 0.03);
+  while (vzFree < Math.max(25, tipSpeedMs * 1.4)) {
+    const res = evaluateFanAtAxialVelocity(vzFree, params);
+    if (res.staticPressurePa <= 0.05) break;
+    vzFree += stepVz;
+  }
+
+  // Haluskan Vz_free dengan bisection 10 lelaran
+  let lo = Math.max(0.1, vzFree - stepVz);
+  let hi = vzFree;
+  for (let k = 0; k < 10; k++) {
+    const mid = 0.5 * (lo + hi);
+    if (evaluateFanAtAxialVelocity(mid, params).staticPressurePa > 0.05) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  const freeVzMs = 0.5 * (lo + hi);
+  const freeDeliveryM3s = sweptAreaM2 * freeVzMs;
+  const freeDeliveryCFM = freeDeliveryM3s * CFM_PER_M3S;
+
+  // 2. Tekanan statik shutoff (Vz -> 0) & stesen pada titik reka bentuk
+  const shutoffRes = evaluateFanAtAxialVelocity(0.08, params);
+  const designRes = evaluateFanAtAxialVelocity(params.targetVz, params);
 
   return {
     fanDiameterMm,
@@ -214,11 +267,12 @@ export function evaluateEmbeddedFan(params: SlimCoolerParams): FanPerformance {
     hubToTipRatio: rHubM / rTipM,
     sweptAreaM2,
     tipSpeedMs,
+    freeDeliveryM3s,
     freeDeliveryCFM,
-    maxStaticPressurePa,
-    shaftPowerW,
-    maxAlphaDeg,
-    hasStallRisk,
-    stations,
+    maxStaticPressurePa: Math.max(shutoffRes.staticPressurePa, designRes.staticPressurePa),
+    shaftPowerW: designRes.shaftPowerW,
+    maxAlphaDeg: designRes.maxAlphaDeg,
+    hasStallRisk: designRes.hasStall,
+    stations: designRes.stations,
   };
 }

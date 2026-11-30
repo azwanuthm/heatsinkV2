@@ -4,6 +4,7 @@ import {
   FinTopology,
   MaterialId,
   SlimCoolerParams,
+  SweepMode,
 } from '../core/types';
 import { Download, Loader2, Box, Fan } from 'lucide-react';
 
@@ -70,15 +71,19 @@ export default function ControlPanel({
   onExportRotorSTL,
   isExportingStep,
 }: Props) {
-  // Had maksimum span bilah supaya poket sentiasa muat dalam heatsink
+  const minFootprint =
+    params.topology === 'radial'
+      ? params.baseWidthMm
+      : Math.min(params.baseWidthMm, params.baseLengthMm);
+  const ringExtra = params.barrierRing ? 1.5 : 0;
   const maxBladeSpan = Math.max(
-    10,
-    Math.floor(params.baseWidthMm / 2 - params.hubRadiusMm - params.tipClearanceMm - 5)
+    8,
+    Math.floor(minFootprint / 2 - params.hubRadiusMm - params.tipClearanceMm - ringExtra - 4)
   );
   const maxRotorH = Math.max(6, Math.floor(result.finHeightMm - 1));
 
   return (
-    <aside className="pointer-events-auto flex h-full w-[315px] flex-col rounded-2xl border border-slate-200/90 bg-white/92 shadow-lg backdrop-blur-md">
+    <aside className="pointer-events-auto flex h-full w-[325px] flex-col rounded-2xl border border-slate-200/90 bg-white/92 shadow-lg backdrop-blur-md">
       {/* Kepala Panel */}
       <div className="border-b border-slate-100 px-4 py-3.5">
         <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
@@ -88,7 +93,7 @@ export default function ControlPanel({
           Penjana Heatsink & Kipas Embedded
         </h1>
         <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
-          Reka profil slim, padankan lengkung P-Q & eksport STEP/STL untuk CFD.
+          Julat penuh untuk reka bentuk ekstrem & perbandingan simulasi SWFS.
         </p>
       </div>
 
@@ -119,13 +124,12 @@ export default function ControlPanel({
           </div>
         </section>
 
-        {/* Seksyen 2: Envelop & Heatsink */}
+        {/* Seksyen 2: Envelop & Heatsink (Julat Luas SWFS) */}
         <section className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
           <h2 className="text-xs font-bold text-slate-800">
             2. Envelop & Geometri Sirip
           </h2>
 
-          {/* Pilihan Topologi */}
           <div className="grid grid-cols-2 gap-1.5">
             {(
               [
@@ -147,7 +151,6 @@ export default function ControlPanel({
             ))}
           </div>
 
-          {/* Pilihan Bahan */}
           <div className="space-y-1">
             <span className="text-[11px] text-slate-600">Bahan & Kemasan</span>
             <div className="grid grid-cols-2 gap-1.5">
@@ -178,8 +181,8 @@ export default function ControlPanel({
             label={params.topology === 'radial' ? 'Diameter Luar' : 'Lebar Tapak (W)'}
             value={params.baseWidthMm}
             unit="mm"
-            min={65}
-            max={110}
+            min={40}
+            max={160}
             step={2}
             onChange={(v) =>
               onUpdate({
@@ -194,8 +197,8 @@ export default function ControlPanel({
               label="Panjang Tapak (L)"
               value={params.baseLengthMm}
               unit="mm"
-              min={65}
-              max={110}
+              min={40}
+              max={160}
               step={2}
               onChange={(v) => onUpdate({ baseLengthMm: v })}
             />
@@ -205,8 +208,8 @@ export default function ControlPanel({
             label="Ketinggian Envelop (H)"
             value={params.totalHeightMm}
             unit="mm"
-            min={15}
-            max={40}
+            min={12}
+            max={75}
             step={1}
             onChange={(v) => onUpdate({ totalHeightMm: v })}
           />
@@ -215,8 +218,8 @@ export default function ControlPanel({
             label="Ketebalan Tapak (tb)"
             value={params.baseThicknessMm}
             unit="mm"
-            min={2.5}
-            max={8}
+            min={2.0}
+            max={15.0}
             step={0.5}
             decimals={1}
             onChange={(v) => onUpdate({ baseThicknessMm: v })}
@@ -226,8 +229,8 @@ export default function ControlPanel({
             label="Bilangan Sirip (N)"
             value={params.finCount}
             unit="unit"
-            min={params.topology === 'radial' ? 24 : 14}
-            max={params.topology === 'radial' ? 64 : 42}
+            min={params.topology === 'radial' ? 12 : 8}
+            max={params.topology === 'radial' ? 90 : 80}
             step={2}
             onChange={(v) => onUpdate({ finCount: v })}
           />
@@ -236,8 +239,8 @@ export default function ControlPanel({
             label="Ketebalan Sirip (t)"
             value={params.finThicknessMm}
             unit="mm"
-            min={0.6}
-            max={2.2}
+            min={0.4}
+            max={4.0}
             step={0.1}
             decimals={1}
             onChange={(v) => onUpdate({ finThicknessMm: v })}
@@ -256,11 +259,11 @@ export default function ControlPanel({
           )}
         </section>
 
-        {/* Seksyen 3: Rotor & Kipas Embedded */}
+        {/* Seksyen 3: Rotor & Aerodinamik Kipas Terperinci */}
         <section className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold text-slate-800">
-              3. Rotor & Kipas Embedded
+              3. Rotor & Geometri Bilah
             </h2>
             <span className="rounded-md bg-blue-100/80 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
               Poket Ø{result.fan.pocketDiameterMm.toFixed(0)}mm
@@ -271,8 +274,8 @@ export default function ControlPanel({
             label="Kelajuan Motor"
             value={params.rpm}
             unit="RPM"
-            min={1000}
-            max={5000}
+            min={600}
+            max={8000}
             step={100}
             onChange={(v) => onUpdate({ rpm: v })}
           />
@@ -281,8 +284,8 @@ export default function ControlPanel({
             label="Sasaran Halaju Paksi (Vz)"
             value={params.targetVz}
             unit="m/s"
-            min={1.5}
-            max={7.5}
+            min={1.0}
+            max={12.0}
             step={0.1}
             decimals={1}
             onChange={(v) => onUpdate({ targetVz: v })}
@@ -298,23 +301,46 @@ export default function ControlPanel({
             Mod Auto-Twist (Free Vortex)
           </label>
 
-          <SliderRow
-            label="Sudut Serangan Sasaran (α)"
-            value={params.targetAlphaDeg}
-            unit="°"
-            min={2.0}
-            max={10.0}
-            step={0.5}
-            decimals={1}
-            onChange={(v) => onUpdate({ targetAlphaDeg: v })}
-          />
+          {params.autoTwist ? (
+            <SliderRow
+              label="Sudut Serangan Sasaran (α)"
+              value={params.targetAlphaDeg}
+              unit="°"
+              min={1.0}
+              max={12.0}
+              step={0.5}
+              decimals={1}
+              onChange={(v) => onUpdate({ targetAlphaDeg: v })}
+            />
+          ) : (
+            <div className="space-y-2 rounded-lg border border-blue-100 bg-blue-50/40 p-2">
+              <SliderRow
+                label="Sudut Twist Pangkal (Root)"
+                value={params.rootTwistDeg}
+                unit="°"
+                min={15}
+                max={70}
+                step={1}
+                onChange={(v) => onUpdate({ rootTwistDeg: v })}
+              />
+              <SliderRow
+                label="Sudut Twist Hujung (Tip)"
+                value={params.tipTwistDeg}
+                unit="°"
+                min={8}
+                max={50}
+                step={1}
+                onChange={(v) => onUpdate({ tipTwistDeg: v })}
+              />
+            </div>
+          )}
 
           <SliderRow
             label="Bilangan Bilah"
             value={params.bladeCount}
             unit="bilah"
-            min={5}
-            max={11}
+            min={3}
+            max={15}
             step={1}
             onChange={(v) => onUpdate({ bladeCount: v })}
           />
@@ -323,8 +349,8 @@ export default function ControlPanel({
             label="Jejari Hab Motor"
             value={params.hubRadiusMm}
             unit="mm"
-            min={9}
-            max={20}
+            min={7}
+            max={32}
             step={0.5}
             decimals={1}
             onChange={(v) => onUpdate({ hubRadiusMm: v })}
@@ -334,7 +360,7 @@ export default function ControlPanel({
             label="Panjang Bilah (Span)"
             value={Math.min(params.bladeSpanMm, maxBladeSpan)}
             unit="mm"
-            min={10}
+            min={8}
             max={maxBladeSpan}
             step={0.5}
             decimals={1}
@@ -355,23 +381,139 @@ export default function ControlPanel({
             label="Kelegaan Hujung (Tip Clearance)"
             value={params.tipClearanceMm}
             unit="mm"
-            min={1.0}
-            max={4.0}
-            step={0.2}
+            min={0.5}
+            max={6.0}
+            step={0.1}
             decimals={1}
             onChange={(v) => onUpdate({ tipClearanceMm: v })}
           />
 
-          <SliderRow
-            label="Sapuan Sabit (Sweep)"
-            value={params.sweepMm}
-            unit="mm"
-            min={-4}
-            max={12}
-            step={0.5}
-            decimals={1}
-            onChange={(v) => onUpdate({ sweepMm: v })}
-          />
+          {/* Bentuk Pelan Bilah (Kord, Taper, Mid-Bulge) */}
+          <div className="space-y-2 border-t border-slate-200/70 pt-2">
+            <span className="text-[10.5px] font-bold text-slate-700">
+              Profil Pelan & Sapuan Sabit (Sweep)
+            </span>
+
+            <SliderRow
+              label="Kord Pangkal (Root Chord)"
+              value={params.rootChordMm}
+              unit="mm"
+              min={6}
+              max={40}
+              step={0.5}
+              decimals={1}
+              onChange={(v) => onUpdate({ rootChordMm: v })}
+            />
+
+            <SliderRow
+              label="Kembangan Hujung (Taper)"
+              value={params.taperRatio}
+              unit="×"
+              min={0.6}
+              max={1.8}
+              step={0.05}
+              decimals={2}
+              onChange={(v) => onUpdate({ taperRatio: v })}
+            />
+
+            <SliderRow
+              label="Kembung Tengah (Mid-Bulge)"
+              value={params.midBulge}
+              unit="×"
+              min={0.0}
+              max={0.5}
+              step={0.02}
+              decimals={2}
+              onChange={(v) => onUpdate({ midBulge: v })}
+            />
+
+            <div className="space-y-1">
+              <span className="text-[11px] text-slate-600">Mod Lengkungan Sweep</span>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'straight', label: 'Lurus' },
+                    { id: 'forward', label: 'Sabit' },
+                    { id: 'progressive', label: 'Progresif' },
+                  ] as { id: SweepMode; label: string }[]
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => onUpdate({ sweepMode: m.id })}
+                    className={`rounded-md border py-1 text-[10.5px] font-semibold transition-all ${
+                      params.sweepMode === m.id
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {params.sweepMode !== 'straight' && (
+              <SliderRow
+                label="Amplitud Sweep (+Fwd / -Bwd)"
+                value={params.sweepMm}
+                unit="mm"
+                min={-25}
+                max={25}
+                step={0.5}
+                decimals={1}
+                onChange={(v) => onUpdate({ sweepMm: v })}
+              />
+            )}
+          </div>
+
+          {/* Profil Keratan Aerofoil (Camber & Ketebalan) */}
+          <div className="space-y-2 border-t border-slate-200/70 pt-2">
+            <span className="text-[10.5px] font-bold text-slate-700">
+              Keratan Aerofoil & Gelang Hujung
+            </span>
+
+            <SliderRow
+              label="Camber Pangkal / Hujung"
+              value={params.camberRootPct}
+              unit="%"
+              min={2.0}
+              max={14.0}
+              step={0.5}
+              decimals={1}
+              onChange={(v) =>
+                onUpdate({
+                  camberRootPct: v,
+                  camberTipPct: Number(Math.max(2, v * 0.65).toFixed(1)),
+                })
+              }
+            />
+
+            <SliderRow
+              label="Ketebalan Bilah Pangkal"
+              value={params.thickRootPct}
+              unit="%"
+              min={3.0}
+              max={14.0}
+              step={0.5}
+              decimals={1}
+              onChange={(v) =>
+                onUpdate({
+                  thickRootPct: v,
+                  thickTipPct: Number(Math.max(2.5, v * 0.6).toFixed(1)),
+                })
+              }
+            />
+
+            <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={params.barrierRing}
+                onChange={(e) => onUpdate({ barrierRing: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              Barrier Ring (Gelang Hujung Axial-Tech)
+            </label>
+          </div>
         </section>
 
         {/* Seksyen 4: Beban Termal & Eksport CAD */}
@@ -384,8 +526,8 @@ export default function ControlPanel({
             label="Kuasa Haba Cip (TDP)"
             value={params.tdpWatts}
             unit="W"
-            min={15}
-            max={125}
+            min={10}
+            max={250}
             step={5}
             onChange={(v) => onUpdate({ tdpWatts: v })}
           />
@@ -394,8 +536,8 @@ export default function ControlPanel({
             label="Suhu Ambien"
             value={params.ambientTempC}
             unit="°C"
-            min={20}
-            max={45}
+            min={15}
+            max={50}
             step={1}
             onChange={(v) => onUpdate({ ambientTempC: v })}
           />

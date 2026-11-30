@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getNaca4412Points } from '../core/fanPhysics';
+import { getThinAirfoilPoints } from '../core/fanPhysics';
 import { CoupledThermalResult, SlimCoolerParams } from '../core/types';
 import { AlertTriangle, CheckCircle2, Flame, Wind } from 'lucide-react';
 
@@ -13,7 +13,9 @@ export default function AnalysisPanel({ params, result }: Props) {
   const [stationIdx, setStationIdx] = useState<number>(3);
 
   const station = result.fan.stations[stationIdx] || result.fan.stations[0];
-  const airfoilPts = getNaca4412Points(24);
+  const camberAtSt = params.camberRootPct + (params.camberTipPct - params.camberRootPct) * station.rFraction;
+  const thickAtSt = params.thickRootPct + (params.thickTipPct - params.thickRootPct) * station.rFraction;
+  const airfoilPts = getThinAirfoilPoints(camberAtSt, thickAtSt, 24);
   const svgAirfoil = airfoilPts
     .map((p) => `${(22 + p.x * 215).toFixed(1)},${(54 - p.y * 215).toFixed(1)}`)
     .join(' ');
@@ -291,8 +293,8 @@ export default function AnalysisPanel({ params, result }: Props) {
               />
             </svg>
             <div className="flex justify-between px-1 text-[10px] text-slate-500">
-              <span>Camber: 4.0%</span>
-              <span>Tebal: 12.0%</span>
+              <span>Camber: {camberAtSt.toFixed(1)}%</span>
+              <span>Tebal: {thickAtSt.toFixed(1)}%</span>
               <span>CL: {station.cl.toFixed(2)}</span>
             </div>
           </div>

@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { MATERIALS } from '../config/slimPresets';
-import { getNaca4412Points } from './fanPhysics';
+import {
+  getBladeSweepMm,
+  getStationChordMm,
+  getThinAirfoilPoints,
+} from './fanPhysics';
 import { CoupledThermalResult, SlimCoolerParams } from './types';
 
 const MM_TO_M = 0.001;
@@ -14,21 +18,23 @@ export interface BuiltAssembly {
 }
 
 /**
- * Membina satu bilah kipas 3D (lofted NACA 4412) berpaksi pada paksi-Y menegak.
- * Putaran CW dari atas (+Y) menggerakkan bilah pada +X ke arah +Z,
- * dengan Leading Edge (bulat) di hadapan-atas (+Z, +Y) dan menolak udara ke -Y.
+ * Membina satu bilah kipas 3D (lofted Thin-Airfoil) berpaksi pada paksi-Y menegak.
+ * Putaran CW dari atas (+Y) menggerakkan bilah pada +X ke arah +Z:
+ * - Leading Edge (bulat) di hadapan-atas (+Z, +Y)
+ * - Forward Sweep (+) melengkung progresif ke arah +Z (arah putaran)
+ * - Udara ditolak ke bawah (-Y) ke arah sirip heatsink
  */
 function createLoftedBladeGeometry(
   params: SlimCoolerParams,
   result: CoupledThermalResult
 ): THREE.BufferGeometry {
-  const profile = getNaca4412Points(16); // 32 titik lilitan
-  const ptsPerRing = profile.length;
-  const spanSteps = 10;
+  const samples = 16;
+  const ptsPerRing = samples * 2 + 1;
+  const spanSteps = 14;
 
   const rHub = params.hubRadiusMm * MM_TO_M;
   const span = params.bladeSpanMm * MM_TO_M;
-  const maxBladeH = Math.max(4, params.rotorHeightMm - 1.5) * MM_TO_M;
+  const maxBladeH = Math.max(4, params.rotorHeightMm - 1.2) * MM_TO_M;
 
   const stations = result.fan.stations;
   const getTwistRad = (f: number) => {
@@ -37,8 +43,7 @@ function createLoftedBladeGeometry(
     const i1 = Math.min(stations.length - 1, i0 + 1);
     const t = scaled - i0;
     const deg = stations[i0].twistDeg * (1 - t) + stations[i1].twistDeg * t;
-    // Hadkan sudut twist praktikal bagi kipas slim
-    const clampedDeg = Math.max(14, Math.min(58, deg));
+    const clampedDeg = Math.max(8, Math.min(72, deg));
     return (clampedDeg * Math.PI) / 180;
   };
 
@@ -47,35 +52,44 @@ function createLoftedBladeGeometry(
 
   for (let s = 0; s <= spanSteps; s++) {
     const f = s / spanSteps;
-    // Mulakan sedikit di dalam hab supaya cantuman kemas
+    // Benam sedikit ke dalam hab untuk cantuman kukuh
     const r = rHub - 0.0012 + f * (span + 0.0012);
-    const chord =
-      params.rootChordMm * (1 + (params.taperRatio - 1) * f) * MM_TO_M;
+    const chord = getStationChordMm(f, params) * MM_TO_M;
     const twistRad = getTwistRad(f);
 
-    // Sapuan sabit (sweep) sepanjang arah tangen (Z)
-    const sweepZ = params.sweepMm * Math.sin(f * Math.PI * 0.85) * MM_TO_M;
+    const camberPct =
+      params.camberRootPct + (params.camberTipPct - params.camberRootPct) * f;
+    const thickPct =
+      params.thickRootPct + (params.thickTipPct - params.thickRootPct) * f;
+    const profile = getThinAirfoilPoints(camberPct, thickPct, samples);
 
-    // Pastikan ketinggian menegak bilah tidak melebihi rotorHeightMm
+    // Sapuan sabit (Forward +Z mengikut arah putaran CW)
+    const sweepZ = getBladeSweepMm(f, params) * MM_TO_M;
+
+    // Hadkan unjuran ketinggian paksi supaya bilah muat dalam rotorHeightMm
     const projectedH = chord * Math.sin(twistRad);
     const chordScale = projectedH > maxBladeH ? maxBladeH / projectedH : 1.0;
     const effChord = chord * chordScale;
-    const thicknessBoost = 1.15;
 
     for (let p = 0; p < ptsPerRing; p++) {
-      // Terbalikkan paksi kord (0.42 - x) supaya Leading Edge (x=0) berada di +Z (hadapan)
-      const lx = (0.42 - profile[p].x) * effChord;
-      const ly = profile[p].y * effChord * thicknessBoost;
+      // (0.45 - x) meletakkan Leading Edge (x=0) di hadapan (+Z, +Y)
+      const lx = (0.45 - profile[p].x) * effChord;
+      const ly = profile[p].y * effChord;
 
-      // Putarkan kord mengikut sudut pitch (twist) dalam satah Z-Y
+      // Putarkan kord dalam satah Z-Y dan tambah sapuan sabit
       const zLocal = lx * Math.cos(twistRad) - ly * Math.sin(twistRad) + sweepZ;
       const yLocal = lx * Math.sin(twistRad) + ly * Math.cos(twistRad);
 
-      positions.push(r, yLocal, zLocal);
+      // Unjurkan ke atas permukaan silinder jejari r supaya hujung bilah sentiasa bulat tepat
+      const angle = zLocal / Math.max(0.004, r);
+      const xCyl = r * Math.cos(angle);
+      const zCyl = r * Math.sin(angle);
+
+      positions.push(xCyl, yLocal, zCyl);
     }
   }
 
-  // Sambungkan cincin menjadi segitiga (winding order diselaraskan untuk outward normals)
+  // Sambungkan cincin menjadi segitiga (outward normals)
   for (let s = 0; s < spanSteps; s++) {
     const ring0 = s * ptsPerRing;
     const ring1 = (s + 1) * ptsPerRing;
@@ -90,7 +104,7 @@ function createLoftedBladeGeometry(
     }
   }
 
-  // Tutup hujung bilah (tip cap dengan outward normals)
+  // Tutup hujung bilah (tip cap)
   const tipRingStart = spanSteps * ptsPerRing;
   const tipCenterIdx = positions.length / 3;
   let cx = 0, cy = 0, cz = 0;
@@ -158,11 +172,10 @@ export function buildSlimCoolerAssembly(
   const finH = result.finHeightMm * MM_TO_M;
   const tFin = params.finThicknessMm * MM_TO_M;
   const rPocket = (result.fan.pocketDiameterMm / 2) * MM_TO_M;
-  const rHubBoss = Math.max(0.007, params.hubRadiusMm * 0.78 * MM_TO_M);
+  const rHubBoss = Math.max(0.006, params.hubRadiusMm * 0.78 * MM_TO_M);
   const bossH = Math.min(0.004, finH * 0.25);
 
   if (params.topology === 'square-pocket') {
-    // 1. Tapak Segi Empat
     const baseGeom = new THREE.BoxGeometry(W, tb, L);
     const baseMesh = new THREE.Mesh(baseGeom, metalMat);
     baseMesh.position.set(0, tb / 2, 0);
@@ -170,7 +183,6 @@ export function buildSlimCoolerAssembly(
     baseMesh.receiveShadow = true;
     heatsinkGroup.add(baseMesh);
 
-    // 2. Sirip Selari dengan Potongan Poket Bulat di Tengah
     const N = params.finCount;
     const pitch = N > 1 ? (W - tFin) / (N - 1) : 0;
 
@@ -178,7 +190,6 @@ export function buildSlimCoolerAssembly(
       const x = N > 1 ? -W / 2 + tFin / 2 + i * pitch : 0;
       const absX = Math.abs(x);
 
-      // Potong sedikit sudut untuk lubang skru (4 penjuru)
       const isCornerFin = absX > W / 2 - 0.009;
       const effectiveHalfL = isCornerFin ? L / 2 - 0.008 : L / 2;
 
@@ -186,7 +197,6 @@ export function buildSlimCoolerAssembly(
         const zCut = Math.sqrt(Math.max(0, rPocket * rPocket - absX * absX));
         const segLen = effectiveHalfL - zCut;
         if (segLen > 0.0015) {
-          // Segmen Hadapan (+Z)
           const gFront = new THREE.BoxGeometry(tFin, finH, segLen);
           const mFront = new THREE.Mesh(gFront, metalMat);
           mFront.position.set(x, tb + finH / 2, zCut + segLen / 2);
@@ -194,7 +204,6 @@ export function buildSlimCoolerAssembly(
           mFront.receiveShadow = true;
           heatsinkGroup.add(mFront);
 
-          // Segmen Belakang (-Z)
           const gBack = new THREE.BoxGeometry(tFin, finH, segLen);
           const mBack = new THREE.Mesh(gBack, metalMat);
           mBack.position.set(x, tb + finH / 2, -(zCut + segLen / 2));
@@ -203,7 +212,6 @@ export function buildSlimCoolerAssembly(
           heatsinkGroup.add(mBack);
         }
       } else {
-        // Sirip penuh luar poket (dengan alur kabel di sisi +X jika aktif)
         if (params.cableSlot && x > rPocket && Math.abs(x) < W / 2 - 0.003) {
           const slotHalf = 0.0035;
           const segLen = effectiveHalfL - slotHalf;
@@ -233,7 +241,6 @@ export function buildSlimCoolerAssembly(
       }
     }
 
-    // 3. Lubang Skru / Stand-off 4 Penjuru
     const holeOffsetX = W / 2 - 0.0055;
     const holeOffsetZ = L / 2 - 0.0055;
     const screwGeom = new THREE.CylinderGeometry(0.0022, 0.0022, tb + 0.001, 16);
@@ -251,7 +258,6 @@ export function buildSlimCoolerAssembly(
       }
     }
 
-    // 4. Kabel PWM 4-Wayar hiasan jika alur kabel aktif
     if (params.cableSlot) {
       const wireColors = ['#0f172a', '#eab308', '#22c55e', '#3b82f6'];
       wireColors.forEach((col, idx) => {
@@ -261,16 +267,11 @@ export function buildSlimCoolerAssembly(
           wGeom,
           new THREE.MeshStandardMaterial({ color: col, roughness: 0.6, clippingPlanes })
         );
-        wMesh.position.set(
-          (W / 2 + 0.012) / 2,
-          tb + 0.0012,
-          (idx - 1.5) * 0.0015
-        );
+        wMesh.position.set((W / 2 + 0.012) / 2, tb + 0.0012, (idx - 1.5) * 0.0015);
         heatsinkGroup.add(wMesh);
       });
     }
   } else {
-    // Topologi Sirip Jejari (Radial)
     const rOuter = W / 2;
     const baseGeom = new THREE.CylinderGeometry(rOuter, rOuter, tb, 64);
     const baseMesh = new THREE.Mesh(baseGeom, metalMat);
@@ -297,7 +298,6 @@ export function buildSlimCoolerAssembly(
       heatsinkGroup.add(finMesh);
     }
 
-    // 4 Kaki Push-Pin Penjuru (Gaya Akasa)
     const bracketR = rOuter + 0.0055;
     const pinGeom = new THREE.CylinderGeometry(0.0038, 0.0032, finH * 0.85, 16);
     const capGeom = new THREE.CylinderGeometry(0.0055, 0.0055, 0.003, 16);
@@ -316,7 +316,6 @@ export function buildSlimCoolerAssembly(
     }
   }
 
-  // Tapak Hab Motor Tengah (Hub Boss)
   const bossGeom = new THREE.CylinderGeometry(rHubBoss, rHubBoss * 1.06, bossH, 32);
   const bossMesh = new THREE.Mesh(bossGeom, metalMat);
   bossMesh.position.set(0, tb + bossH / 2, 0);
@@ -324,29 +323,27 @@ export function buildSlimCoolerAssembly(
   heatsinkGroup.add(bossMesh);
 
   // =========================================================
-  // 2. ROTOR KIPAS EMBEDDED
+  // 2. ROTOR KIPAS EMBEDDED (+ BARRIER RING JIKA AKTIF)
   // =========================================================
   const rotorGroup = new THREE.Group();
   rotorGroup.name = 'EmbeddedFanRotor';
 
   const rHub = params.hubRadiusMm * MM_TO_M;
+  const rTip = (params.hubRadiusMm + params.bladeSpanMm) * MM_TO_M;
   const rotorH = Math.min(finH - 0.001, params.rotorHeightMm * MM_TO_M);
   const rotorBaseY = tb + bossH + rotorH / 2 + 0.001;
 
-  // Hab Motor Utama
   const hubGeom = new THREE.CylinderGeometry(rHub, rHub, rotorH, 40);
   const hubMesh = new THREE.Mesh(hubGeom, darkPlasticMat);
   hubMesh.castShadow = true;
   hubMesh.receiveShadow = true;
   rotorGroup.add(hubMesh);
 
-  // Pelekat Tengah Hab (Aksen Studio)
   const stickerGeom = new THREE.CylinderGeometry(rHub * 0.72, rHub * 0.72, 0.0004, 32);
   const stickerMesh = new THREE.Mesh(stickerGeom, hubStickerMat);
   stickerMesh.position.set(0, rotorH / 2 + 0.0002, 0);
   rotorGroup.add(stickerMesh);
 
-  // Bilah Kipas 3D NACA 4412
   const bladeGeom = createLoftedBladeGeometry(params, result);
   for (let b = 0; b < params.bladeCount; b++) {
     const bladeMesh = new THREE.Mesh(bladeGeom, darkPlasticMat);
@@ -356,15 +353,38 @@ export function buildSlimCoolerAssembly(
     rotorGroup.add(bladeMesh);
   }
 
+  // Barrier Ring (Gelang Hujung Gaya Axial-Tech GPU)
+  if (params.barrierRing) {
+    const ringThick = 0.0012;
+    const ringH = rotorH * 0.72;
+    const ringShape = new THREE.Shape();
+    ringShape.absarc(0, 0, rTip + ringThick, 0, Math.PI * 2, false);
+    const hole = new THREE.Path();
+    hole.absarc(0, 0, rTip - 0.0004, 0, Math.PI * 2, true);
+    ringShape.holes.push(hole);
+
+    const ringGeom = new THREE.ExtrudeGeometry(ringShape, {
+      depth: ringH,
+      bevelEnabled: false,
+      curveSegments: 48,
+    });
+    ringGeom.rotateX(Math.PI / 2);
+    ringGeom.translate(0, ringH / 2, 0);
+    const ringMesh = new THREE.Mesh(ringGeom, darkPlasticMat);
+    ringMesh.castShadow = true;
+    ringMesh.receiveShadow = true;
+    rotorGroup.add(ringMesh);
+  }
+
   rotorGroup.position.set(0, rotorBaseY, 0);
 
   // =========================================================
-  // 3. CIP SILIKON & SUBSTRAT PCB (DI BAWAH TAPAK)
+  // 3. CIP SILIKON & SUBSTRAT PCB
   // =========================================================
   const chipGroup = new THREE.Group();
   chipGroup.name = 'SiliconChipSource';
 
-  const dieSize = Math.min(W * 0.42, 0.032);
+  const dieSize = Math.min(W * 0.42, 0.036);
   const dieGeom = new THREE.BoxGeometry(dieSize, 0.0022, dieSize);
   const dieMat = new THREE.MeshStandardMaterial({
     color: '#38bdf8',
@@ -387,7 +407,7 @@ export function buildSlimCoolerAssembly(
   chipGroup.add(pcbMesh);
 
   // =========================================================
-  // 4. VISUALISASI GARIS ALIRAN UDARA (STREAMLINES)
+  // 4. VISUALISASI GARIS ALIRAN UDARA
   // =========================================================
   const airflowGroup = new THREE.Group();
   airflowGroup.name = 'AirflowStreamlines';
@@ -401,7 +421,7 @@ export function buildSlimCoolerAssembly(
 
   const rMidFan = (params.hubRadiusMm + params.bladeSpanMm * 0.6) * MM_TO_M;
   const rOutAir = (W / 2) * 1.18;
-  const topY = tb + finH + 0.022;
+  const topY = tb + finH + 0.024;
   const midFinY = tb + finH * 0.45;
 
   for (let i = 0; i < 8; i++) {
@@ -417,7 +437,6 @@ export function buildSlimCoolerAssembly(
     const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.00075, 6, false), streamMat);
     airflowGroup.add(tube);
 
-    // Kepala anak panah di hujung aliran keluar
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.0022, 0.006, 8), streamMat);
     cone.position.set(c * rOutAir, midFinY * 0.92, s * rOutAir);
     cone.quaternion.setFromUnitVectors(

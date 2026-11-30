@@ -1,5 +1,7 @@
 export type FinTopology = 'square-pocket' | 'radial';
 
+export type SweepMode = 'straight' | 'forward' | 'progressive';
+
 export type MaterialId = 'al-6063-silver' | 'al-6063-blue' | 'al-6061-black' | 'cu-c11000';
 
 export type CameraView = 'isometric' | 'front' | 'side' | 'top';
@@ -20,32 +22,41 @@ export interface SlimCoolerParams {
   topology: FinTopology;
   materialId: MaterialId;
 
-  // Envelop & Heatsink (mm)
-  baseWidthMm: number;       // Lebar X (atau Diameter luar bagi radial)
-  baseLengthMm: number;      // Panjang Z (sama dengan lebar bagi radial)
-  totalHeightMm: number;     // Ketinggian maksimum envelop (tapak + sirip)
-  baseThicknessMm: number;   // Ketebalan tapak (tb)
-  finCount: number;          // Bilangan sirip (selari atau jejari)
-  finThicknessMm: number;    // Ketebalan sirip (t)
+  // Envelop & Heatsink (mm) - Julat luas untuk eksperimen ekstrem SWFS
+  baseWidthMm: number;       // 40 - 160 mm
+  baseLengthMm: number;      // 40 - 160 mm
+  totalHeightMm: number;     // 12 - 75 mm
+  baseThicknessMm: number;   // 2.0 - 15.0 mm
+  finCount: number;          // 8 - 90 unit
+  finThicknessMm: number;    // 0.4 - 4.0 mm
   cableSlot: boolean;        // Alur kabel pada sirip
 
-  // Kipas Embedded & Aerodinamik
-  rpm: number;               // Kelajuan putaran (RPM)
-  targetVz: number;          // Sasaran halaju paksi Vz (m/s)
+  // Kipas Embedded & Aerodinamik Terperinci (Gaya PC Fan Studio)
+  rpm: number;               // 600 - 8000 RPM
+  targetVz: number;          // 1.0 - 12.0 m/s
   autoTwist: boolean;        // Mod Auto-Twist (Free Vortex)
-  targetAlphaDeg: number;    // Sudut serangan sasaran (darjah)
-  bladeCount: number;        // Bilangan bilah (B)
-  hubRadiusMm: number;       // Jejari hab motor (mm)
-  bladeSpanMm: number;       // Panjang bilah / span (mm)
-  rootChordMm: number;       // Kord pangkal bilah (mm)
-  taperRatio: number;        // Nisbah kembangan hujung (tip/root)
-  sweepMm: number;           // Sapuan sabit (+Fwd / -Bwd) mm
-  tipClearanceMm: number;    // Kelegaan hujung bilah ke dinding poket (mm)
-  rotorHeightMm: number;     // Ketinggian hab & bilah rotor (mm)
+  targetAlphaDeg: number;    // 1.0 - 12.0 darjah
+  rootTwistDeg: number;      // Twist manual pangkal (15 - 70°)
+  tipTwistDeg: number;       // Twist manual hujung (8 - 50°)
+  bladeCount: number;        // 3 - 15 bilah
+  hubRadiusMm: number;       // 7 - 32 mm
+  bladeSpanMm: number;       // 8 - 55 mm
+  rootChordMm: number;       // 6 - 40 mm
+  taperRatio: number;        // 0.6 - 1.8x
+  midBulge: number;          // 0.0 - 0.5x
+  sweepMode: SweepMode;      // 'straight' | 'forward' | 'progressive'
+  sweepMm: number;           // -25 hingga +25 mm
+  camberRootPct: number;     // 2.0 - 14.0 %
+  camberTipPct: number;      // 2.0 - 12.0 %
+  thickRootPct: number;      // 3.0 - 14.0 %
+  thickTipPct: number;       // 2.5 - 10.0 %
+  barrierRing: boolean;      // Gelang hujung bilah (Axial-Tech Ring)
+  tipClearanceMm: number;    // 0.5 - 6.0 mm
+  rotorHeightMm: number;     // 6 - 50 mm
 
   // Beban Termal
-  tdpWatts: number;          // Kuasa haba cip (W)
-  ambientTempC: number;      // Suhu ambien (°C)
+  tdpWatts: number;          // 10 - 250 W
+  ambientTempC: number;      // 15 - 50 °C
   tMaxJunctionC: number;     // Had suhu simpang selamat (°C)
 }
 
@@ -91,29 +102,25 @@ export interface CoupledThermalResult {
   fan: FanPerformance;
   pqCurve: PQPoint[];
 
-  // Titik Operasi Sebenar (Persilangan P-Q Kipas vs Rintangan Sirip)
   opFlowM3s: number;
   opFlowCFM: number;
   opStaticPressurePa: number;
   opChannelVelocityMs: number;
 
-  // Metrik Geometri Heatsink
   finHeightMm: number;
   finGapMm: number;
   aspectRatio: number;
   surfaceAreaCm2: number;
   massGrams: number;
 
-  // Prestasi Termal
   reynoldsNumber: number;
-  convectionH: number;       // W/(m^2·K)
+  convectionH: number;
   finEfficiencyPct: number;
-  thermalResistance: number; // °C/W (heatsink + spreading)
-  timResistance: number;     // °C/W
-  junctionTempC: number;     // °C
-  thermalMarginC: number;    // T_max - T_j
+  thermalResistance: number;
+  timResistance: number;
+  junctionTempC: number;
+  thermalMarginC: number;
 
-  // Status & Pengesyoran
   thermalStatus: 'optimum' | 'warning' | 'critical';
   thermalMessage: string;
   aeroStatus: 'stable' | 'stall-risk';

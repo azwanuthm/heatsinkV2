@@ -23,9 +23,10 @@ function enforceConstraints(next: SlimCoolerParams): SlimCoolerParams {
     safe.topology === 'radial'
       ? safe.baseWidthMm
       : Math.min(safe.baseWidthMm, safe.baseLengthMm);
+  const ringExtra = safe.barrierRing ? 1.5 : 0;
   const maxAllowedSpan = Math.max(
-    10,
-    minFootprint / 2 - safe.hubRadiusMm - safe.tipClearanceMm - 5
+    8,
+    minFootprint / 2 - safe.hubRadiusMm - safe.tipClearanceMm - ringExtra - 4
   );
   if (safe.bladeSpanMm > maxAllowedSpan) {
     safe.bladeSpanMm = Number(maxAllowedSpan.toFixed(1));

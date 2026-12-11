@@ -110,10 +110,12 @@ function buildLoftedBladeSolid(
   return solid;
 }
 
-self.onmessage = async (e: MessageEvent<{ mode: CadExportMode; params: SlimCoolerParams }>) => {
+const workerSelf: any = self;
+
+workerSelf.onmessage = async (e: MessageEvent<{ mode: CadExportMode; params: SlimCoolerParams }>) => {
   const { mode, params } = e.data;
   try {
-    self.postMessage({ type: 'progress', message: 'Memuatkan enjin CAD OpenCascade (WASM)...' });
+    workerSelf.postMessage({ type: 'progress', message: 'Memuatkan enjin CAD OpenCascade (WASM)...' });
     const oc = await initCAD();
 
     const {
@@ -145,7 +147,7 @@ self.onmessage = async (e: MessageEvent<{ mode: CadExportMode; params: SlimCoole
     const maxBladeH = Math.max(4, rotorH - 1.2);
 
     // 1. Bina Badan Heatsink (paksi Z = menegak dalam piawaian STEP)
-    self.postMessage({ type: 'progress', message: 'Membina jasad Heatsink & potongan poket...' });
+    workerSelf.postMessage({ type: 'progress', message: 'Membina jasad Heatsink & potongan poket...' });
     let heatSink: any;
 
     if (params.topology === 'square-pocket') {
@@ -176,7 +178,7 @@ self.onmessage = async (e: MessageEvent<{ mode: CadExportMode; params: SlimCoole
     heatSink = heatSink.fuse(hubBoss);
 
     // 2. Bina Rotor Penuh (Hab + Bilah Lofted NURBS + Barrier Ring)
-    self.postMessage({ type: 'progress', message: 'Menjana permukaan bilah NURBS (ThruSections)...' });
+    workerSelf.postMessage({ type: 'progress', message: 'Menjana permukaan bilah NURBS (ThruSections)...' });
     let rotorBody = makeCylinder(
       rHub,
       rotorH,
@@ -194,7 +196,7 @@ self.onmessage = async (e: MessageEvent<{ mode: CadExportMode; params: SlimCoole
       assembleWire
     );
 
-    self.postMessage({ type: 'progress', message: `Mencantumkan ${params.bladeCount} bilah pada hab rotor...` });
+    workerSelf.postMessage({ type: 'progress', message: `Mencantumkan ${params.bladeCount} bilah pada hab rotor...` });
     for (let b = 0; b < params.bladeCount; b++) {
       const angleDeg = (b * 360) / params.bladeCount;
       const rotatedBlade =
@@ -229,7 +231,7 @@ self.onmessage = async (e: MessageEvent<{ mode: CadExportMode; params: SlimCoole
 
     // 4. Tambah Jasad Rotating_Region (Khusus untuk SolidWorks Flow Simulation!)
     if (mode === 'step-cfd') {
-      self.postMessage({ type: 'progress', message: 'Membina domain silinder Rotating_Region SWFS...' });
+      workerSelf.postMessage({ type: 'progress', message: 'Membina domain silinder Rotating_Region SWFS...' });
       const rRotReg = fanPerf.rotatingRegionDiaMm / 2;
       const hRotReg = rotorH + 1.4;
       const rotatingRegionBody = makeCylinder(
@@ -241,7 +243,7 @@ self.onmessage = async (e: MessageEvent<{ mode: CadExportMode; params: SlimCoole
       bodies.push(rotatingRegionBody);
     }
 
-    self.postMessage({ type: 'progress', message: 'Mengeksport fail .STEP (mm)...' });
+    workerSelf.postMessage({ type: 'progress', message: 'Mengeksport fail .STEP (mm)...' });
     const compound = makeCompound(bodies);
     const blob = compound.blobSTEP();
     const buffer = await blob.arrayBuffer();
@@ -250,9 +252,9 @@ self.onmessage = async (e: MessageEvent<{ mode: CadExportMode; params: SlimCoole
     const suffix = mode === 'step-cfd' ? 'SWFS-CFD-4Body' : 'MultiBody';
     const filename = `slim-heatsink-${tag}-${Math.round(W)}x${Math.round(params.totalHeightMm)}mm-${suffix}.step`;
 
-    (self as any).postMessage({ type: 'done', buffer, filename }, [buffer]);
+    workerSelf.postMessage({ type: 'done', buffer, filename }, [buffer]);
   } catch (err: any) {
-    self.postMessage({
+    workerSelf.postMessage({
       type: 'error',
       message: err?.message || String(err),
     });

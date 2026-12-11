@@ -21,8 +21,7 @@ export function exportGroupToSTL(
   solidName: string,
   filename: string
 ): void {
-  let stl = `solid ${solidName}
-`;
+  let stl = `solid ${solidName}\n`;
   const vA = new THREE.Vector3();
   const vB = new THREE.Vector3();
   const vC = new THREE.Vector3();
@@ -44,19 +43,12 @@ export function exportGroupToSTL(
         cb.subVectors(vC, vB);
         ab.subVectors(vA, vB);
         cb.cross(ab).normalize();
-        stl += `facet normal ${cb.x.toFixed(6)} ${cb.y.toFixed(6)} ${cb.z.toFixed(6)}
-`;
-        stl += `  outer loop
-`;
-        stl += `    vertex ${(vA.x * 1000).toFixed(4)} ${(vA.y * 1000).toFixed(4)} ${(vA.z * 1000).toFixed(4)}
-`;
-        stl += `    vertex ${(vB.x * 1000).toFixed(4)} ${(vB.y * 1000).toFixed(4)} ${(vB.z * 1000).toFixed(4)}
-`;
-        stl += `    vertex ${(vC.x * 1000).toFixed(4)} ${(vC.y * 1000).toFixed(4)} ${(vC.z * 1000).toFixed(4)}
-`;
-        stl += `  endloop
-endfacet
-`;
+        stl += `facet normal ${cb.x.toFixed(6)} ${cb.y.toFixed(6)} ${cb.z.toFixed(6)}\n`;
+        stl += `  outer loop\n`;
+        stl += `    vertex ${(vA.x * 1000).toFixed(4)} ${(vA.y * 1000).toFixed(4)} ${(vA.z * 1000).toFixed(4)}\n`;
+        stl += `    vertex ${(vB.x * 1000).toFixed(4)} ${(vB.y * 1000).toFixed(4)} ${(vB.z * 1000).toFixed(4)}\n`;
+        stl += `    vertex ${(vC.x * 1000).toFixed(4)} ${(vC.y * 1000).toFixed(4)} ${(vC.z * 1000).toFixed(4)}\n`;
+        stl += `  endloop\nendfacet\n`;
       };
 
       if (idx) {
@@ -71,8 +63,7 @@ endfacet
     }
   });
 
-  stl += `endsolid ${solidName}
-`;
+  stl += `endsolid ${solidName}\n`;
   triggerDownload(new Blob([stl], { type: 'application/sla' }), filename);
 }
 
@@ -110,8 +101,7 @@ export function exportAnalysisCSV(
   }
 
   triggerDownload(
-    new Blob([lines.join('
-')], { type: 'text/csv;charset=utf-8' }),
+    new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }),
     `${result.configCode}-SWFS-data.csv`
   );
 }

@@ -1,8 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { buildSlimCoolerAssembly, BuiltAssembly } from '../core/geometryBuilder';
 import { exportGroupToSTL } from '../core/cadExporter';
+import { buildSlimCoolerAssembly, BuiltAssembly } from '../core/geometryBuilder';
 import { CameraView, CoupledThermalResult, SlimCoolerParams } from '../core/types';
 
 export interface Viewport3DHandle {
@@ -18,10 +18,24 @@ interface Props {
   isSectionView: boolean;
   isExploded: boolean;
   showAirflow: boolean;
+  showHeatmap: boolean;
+  showRotatingRegion: boolean;
 }
 
 const Viewport3D = forwardRef<Viewport3DHandle, Props>(
-  ({ params, result, isSpinning, isSectionView, isExploded, showAirflow }, ref) => {
+  (
+    {
+      params,
+      result,
+      isSpinning,
+      isSectionView,
+      isExploded,
+      showAirflow,
+      showHeatmap,
+      showRotatingRegion,
+    },
+    ref
+  ) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const sceneRef = useRef<THREE.Scene | null>(null);
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -31,7 +45,6 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
     const assemblyRef = useRef<BuiltAssembly | null>(null);
     const clipPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0));
 
-    // Refs untuk animasi tanpa re-init scene
     const animStateRef = useRef({
       isSpinning,
       isExploded,
@@ -48,7 +61,7 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
         const cam = cameraRef.current;
         const ctrl = controlsRef.current;
         if (!cam || !ctrl) return;
-        const d = 0.165;
+        const d = Math.max(0.15, (params.baseWidthMm / 92) * 0.175);
         if (view === 'isometric') cam.position.set(d * 0.82, d * 0.72, d * 0.88);
         else if (view === 'front') cam.position.set(0, 0.02, d * 1.15);
         else if (view === 'side') cam.position.set(d * 1.15, 0.02, 0);
@@ -76,7 +89,7 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
       },
     }));
 
-    // 1. Inisialisasi Scene, Studio Lighting, Grid & Loop Animasi
+    // 1. Inisialisasi Scene, Bright Studio Lighting, Grid & Loop Animasi
     useEffect(() => {
       const container = containerRef.current;
       if (!container) return;
@@ -91,7 +104,7 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
         0.005,
         5
       );
-      camera.position.set(0.135, 0.118, 0.145);
+      camera.position.set(0.145, 0.125, 0.155);
       cameraRef.current = camera;
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
@@ -109,12 +122,11 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
       controls.enableDamping = true;
       controls.dampingFactor = 0.06;
       controls.minDistance = 0.06;
-      controls.maxDistance = 0.45;
+      controls.maxDistance = 0.55;
       controls.target.set(0, 0.012, 0);
       controls.update();
       controlsRef.current = controls;
 
-      // Pencahayaan Studio Cerah (Tema axialfan.jpg)
       const hemiLight = new THREE.HemisphereLight('#ffffff', '#cbd5e1', 1.15);
       scene.add(hemiLight);
 
@@ -130,14 +142,12 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
       fillLight.position.set(-0.22, 0.14, -0.18);
       scene.add(fillLight);
 
-      // Grid Perspektif Halus di lantai
-      const grid = new THREE.GridHelper(0.42, 42, '#cbd5e1', '#e2e8f0');
+      const grid = new THREE.GridHelper(0.46, 46, '#cbd5e1', '#e2e8f0');
       grid.position.y = -0.0045;
       scene.add(grid);
 
-      // Satah bayang halus
       const shadowPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.5, 0.5),
+        new THREE.PlaneGeometry(0.55, 0.55),
         new THREE.ShadowMaterial({ opacity: 0.08 })
       );
       shadowPlane.rotation.x = -Math.PI / 2;
@@ -160,15 +170,14 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
 
         if (asm) {
           if (st.isSpinning) {
-            // Kelajuan visual diperlahankan supaya bilah jelas kelihatan
-            const visualRadPerSec = Math.min(18, (st.rpm / 60) * 0.45);
+            const visualRadPerSec = Math.min(20, (st.rpm / 60) * 0.45);
             asm.rotorGroup.rotation.y -= visualRadPerSec * dt;
           }
 
-          // Interpolasi licin untuk Mod Meletup (Exploded View)
           const targetExp = st.isExploded ? 1 : 0;
           st.explodeProgress += (targetExp - st.explodeProgress) * Math.min(1, dt * 8);
-          asm.rotorGroup.position.y = asm.rotorBaseY + st.explodeProgress * 0.038;
+          asm.rotorGroup.position.y = asm.rotorBaseY + st.explodeProgress * 0.04;
+          asm.rotatingRegionGroup.position.y = st.explodeProgress * 0.04;
           asm.chipGroup.position.y = -st.explodeProgress * 0.022;
         }
 
@@ -196,16 +205,15 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
       };
     }, []);
 
-    // 2. Bina Semula Geometri 3D apabila parameter berubah
+    // 2. Bina Semula Geometri 3D apabila parameter / lapisan berubah (dengan dispose bersih)
     useEffect(() => {
       const rootGroup = rootGroupRef.current;
       if (!rootGroup) return;
 
-      // Bersihkan geometri terdahulu untuk elak kebocoran memori WebGL
       while (rootGroup.children.length > 0) {
         const child = rootGroup.children[0];
         child.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
+          if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
             obj.geometry.dispose();
             if (Array.isArray(obj.material)) {
               obj.material.forEach((m) => m.dispose());
@@ -218,27 +226,52 @@ const Viewport3D = forwardRef<Viewport3DHandle, Props>(
       }
 
       const planes = isSectionView ? [clipPlaneRef.current] : [];
-      const built = buildSlimCoolerAssembly(params, result, planes);
+      const built = buildSlimCoolerAssembly(params, result, planes, showHeatmap);
       built.airflowGroup.visible = showAirflow;
+      built.rotatingRegionGroup.visible = showRotatingRegion;
 
-      // Kekalkan kedudukan mod meletup semasa
       const exp = animStateRef.current.explodeProgress;
-      built.rotorGroup.position.y = built.rotorBaseY + exp * 0.038;
+      built.rotorGroup.position.y = built.rotorBaseY + exp * 0.04;
+      built.rotatingRegionGroup.position.y = exp * 0.04;
       built.chipGroup.position.y = -exp * 0.022;
 
       rootGroup.add(built.heatsinkGroup);
       rootGroup.add(built.rotorGroup);
       rootGroup.add(built.chipGroup);
       rootGroup.add(built.airflowGroup);
+      rootGroup.add(built.rotatingRegionGroup);
 
       assemblyRef.current = built;
-    }, [params, result, isSectionView, showAirflow]);
+    }, [params, result, isSectionView, showAirflow, showHeatmap, showRotatingRegion]);
 
     return (
-      <div
-        ref={containerRef}
-        className="relative h-full w-full cursor-grab active:cursor-grabbing"
-      />
+      <div className="relative h-full w-full">
+        <div
+          ref={containerRef}
+          className="h-full w-full cursor-grab active:cursor-grabbing"
+        />
+        {/* Legenda Warna Peta Haba 3D (hanya muncul apabila togol Peta Haba 3D aktif) */}
+        {showHeatmap && (
+          <div className="pointer-events-none absolute bottom-12 left-1/2 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white/92 px-3 py-1.5 shadow-md backdrop-blur-md">
+            <span className="text-[10px] font-bold text-slate-600">
+              Peta Haba 3D (°C)
+            </span>
+            <span className="text-[10px] font-semibold text-blue-700">
+              {params.ambientTempC.toFixed(0)}°C
+            </span>
+            <div
+              className="h-2.5 w-32 rounded-full border border-slate-200"
+              style={{
+                background:
+                  'linear-gradient(90deg, #2563eb 0%, #06b6d4 25%, #22c55e 50%, #f59e0b 75%, #dc2626 100%)',
+              }}
+            />
+            <span className="text-[10px] font-semibold text-red-600">
+              {result.junctionTempC.toFixed(1)}°C
+            </span>
+          </div>
+        )}
+      </div>
     );
   }
 );

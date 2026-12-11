@@ -2,19 +2,35 @@ export type FinTopology = 'square-pocket' | 'radial';
 
 export type SweepMode = 'straight' | 'forward' | 'progressive';
 
-export type MaterialId = 'al-6063-silver' | 'al-6063-blue' | 'al-6061-black' | 'cu-c11000';
+export type MaterialId = 'al-6063' | 'al-1050' | 'adc12' | 'cu-c110';
+
+export type TimId = 'paste-std' | 'paste-high' | 'liquid-metal' | 'silicone-pad' | 'custom';
 
 export type CameraView = 'isometric' | 'front' | 'side' | 'top';
+
+export type StudioTab = 'heatsink' | 'fan' | 'thermal' | 'compare';
+
+export type CadExportMode = 'step-multibody' | 'step-cfd';
 
 export interface MaterialSpec {
   id: MaterialId;
   name: string;
   shortName: string;
+  processTag: string;
   kThermal: number;    // W/(m·K)
   density: number;     // kg/m^3
   colorHex: string;
   metalness: number;
   roughness: number;
+  tradeoffNote: string;
+}
+
+export interface TimSpec {
+  id: TimId;
+  name: string;
+  shortName: string;
+  rTim: number; // °C/W (untuk rujukan die piawai)
+  note: string;
 }
 
 export interface SlimCoolerParams {
@@ -22,20 +38,20 @@ export interface SlimCoolerParams {
   topology: FinTopology;
   materialId: MaterialId;
 
-  // Envelop & Heatsink (mm) - Julat luas untuk eksperimen ekstrem SWFS
+  // 1. Geometri Heatsink (mm)
   baseWidthMm: number;       // 40 - 160 mm
   baseLengthMm: number;      // 40 - 160 mm
   totalHeightMm: number;     // 12 - 75 mm
   baseThicknessMm: number;   // 2.0 - 15.0 mm
   finCount: number;          // 8 - 90 unit
   finThicknessMm: number;    // 0.4 - 4.0 mm
-  cableSlot: boolean;        // Alur kabel pada sirip
+  cableSlot: boolean;        // Alur kabel PWM
 
-  // Kipas Embedded & Aerodinamik Terperinci
-  rpm: number;               // 600 - 8000 RPM
-  targetVz: number;          // 1.0 - 12.0 m/s
+  // 2. Geometri Kipas & Aerodinamik
+  designRpm: number;         // RPM Reka Bentuk Bilah (untuk Auto-Twist sahaja)
+  targetVz: number;          // Sasaran halaju paksi reka bentuk Vz (m/s)
   autoTwist: boolean;        // Mod Auto-Twist (Free Vortex)
-  targetAlphaDeg: number;    // 1.0 - 12.0 darjah
+  targetAlphaDeg: number;    // Sudut serangan sasaran reka bentuk (darjah)
   rootTwistDeg: number;      // Twist manual pangkal (15 - 70°)
   tipTwistDeg: number;       // Twist manual hujung (8 - 50°)
   bladeCount: number;        // 3 - 15 bilah
@@ -54,8 +70,12 @@ export interface SlimCoolerParams {
   tipClearanceMm: number;    // 0.5 - 6.0 mm
   rotorHeightMm: number;     // 6 - 50 mm
 
-  // Beban Termal
+  // 3. Sumber Haba & Titik Operasi
+  rpm: number;               // RPM Operasi Ujian (600 - 8000 RPM) - bebas daripada bentuk bilah!
   tdpWatts: number;          // 10 - 250 W
+  dieSizeMm: number;         // Saiz cip silikon segi empat (10 - 45 mm)
+  timId: TimId;              // Jenis TIM
+  timResistance: number;     // R_TIM (°C/W)
   ambientTempC: number;      // 15 - 50 °C
   tMaxJunctionC: number;     // Had suhu simpang selamat (°C)
 }
@@ -82,33 +102,65 @@ export interface PQPoint {
   flowM3s: number;
   fanPressurePa: number;
   sysPressurePa: number;
+  bypassPct: number;
+}
+
+export interface FinSweepPoint {
+  finCount: number;
+  tjC: number;
+  bypassPct: number;
+  dpPa: number;
+}
+
+export interface RpmSweepPoint {
+  rpm: number;
+  tjC: number;
+  cfm: number;
+  dba: number;
+  powerW: number;
 }
 
 export interface FanPerformance {
   fanDiameterMm: number;
   pocketDiameterMm: number;
+  rotatingRegionDiaMm: number;
   hubToTipRatio: number;
   sweptAreaM2: number;
   tipSpeedMs: number;
   freeDeliveryM3s: number;
   freeDeliveryCFM: number;
   maxStaticPressurePa: number;
+  shutoffPressurePa: number;
   shaftPowerW: number;
   maxAlphaDeg: number;
   hasStallRisk: boolean;
   stations: StationResult[];
 }
 
+export interface ThermalBreakdown {
+  rTim: number;
+  rSpread: number;
+  rBase1D: number;
+  rConvCal: number;
+  rTotal: number;
+}
+
 export interface CoupledThermalResult {
+  configCode: string;
   fan: FanPerformance;
   pqCurve: PQPoint[];
+  finSweep: FinSweepPoint[];
+  rpmSweep: RpmSweepPoint[];
 
-  // Titik Operasi Sebenar (Persilangan BEM P-Q vs Rintangan Sirip)
+  // Titik Operasi Sebenar
   opFlowM3s: number;
   opFlowCFM: number;
+  opChannelFlowCFM: number;
   opStaticPressurePa: number;
   opChannelVelocityMs: number;
   opAxialVelocityMs: number;
+  bypassFractionPct: number;
+  airflowReachUtilPct: number;
   opStalled: boolean;
 
   // Kuasa Elektrik (12V DC) & Akustik
@@ -128,19 +180,48 @@ export interface CoupledThermalResult {
   // Prestasi Termal & Aliran Bendalir (Setara SWFS)
   reynoldsNumber: number;
   flowRegime: 'Laminar' | 'Peralihan' | 'Gelora';
-  convectionH: number;
+  convectionHLocal: number;
+  convectionHEff: number;
   finEfficiencyPct: number;
-  airTempRiseC: number;        // Delta T_air = TDP / (m_dot * Cp)
-  airOutletTempC: number;      // T_out = T_amb + Delta T_air
-  thermalResistance: number;   // R_hs (e-NTU conv+caloric + base + spreading)
-  timResistance: number;       // R_TIM
-  junctionTempC: number;       // T_j
+  airTempRiseC: number;
+  airOutletTempC: number;
+  breakdown: ThermalBreakdown;
+  thermalResistance: number;   // R_hs = R_convCal + R_base1D + R_spread
+  timResistance: number;
+  junctionTempC: number;
+  baseCenterTempC: number;
+  baseEdgeTempC: number;
   thermalMarginC: number;
 
-  // Status & Pengesyoran
+  // Status Global Tunggal & Naratif Sebab-Akibat
+  globalStatus: 'optimum' | 'warning' | 'critical';
+  globalBadgeText: string;
   thermalStatus: 'optimum' | 'warning' | 'critical';
   thermalMessage: string;
   aeroStatus: 'stable' | 'stall-risk';
   aeroMessage: string;
+  narrativeText: string;
   dfmMethod: string;
+}
+
+export interface ReferenceSnapshot {
+  label: string;
+  params: SlimCoolerParams;
+  result: CoupledThermalResult;
+}
+
+export interface ParadoxScenario {
+  id: string;
+  title: string;
+  badge: string;
+  lesson: string;
+  swfsTip: string;
+  params: SlimCoolerParams;
+}
+
+export interface MiniChallenge {
+  id: string;
+  title: string;
+  goalText: string;
+  check: (p: SlimCoolerParams, r: CoupledThermalResult) => boolean;
 }

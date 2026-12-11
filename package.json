@@ -1,9 +1,9 @@
 {
   "name": "slim-embedded-heatsink-studio",
   "private": true,
-  "version": "1.0.0",
+  "version": "4.0.0",
   "type": "module",
-  "description": "Studio CAD 3D & Analisis Termal-Bendalir untuk Heatsink Profil Slim dengan Kipas Embedded",
+  "description": "Studio CAD 3D & Makmal Termal-Bendalir untuk Heatsink Profil Slim & Kipas Embedded (Sedia SWFS)",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

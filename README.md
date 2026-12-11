@@ -1,42 +1,27 @@
-# Studio CAD Heatsink Profil Slim & Kipas Embedded
+# Studio CAD Heatsink Slim & Kipas Embedded (v4)
 
-Aplikasi web CAD 3D interaktif dan enjin analisis termal-bendalir bersepadu untuk mereka bentuk **heatsink profil slim dengan kipas paksi terbenam (*embedded fan*)** — sesuai untuk pelayan 1U, sistem Mini-ITX/SFF, dan penyejuk cipset.
+Aplikasi web Studio CAD 3D dan makmal analisis termal-bendalir bersepadu untuk mereka bentuk **heatsink profil slim dengan kipas paksi terbenam (*embedded fan*)** — dibangunkan khusus untuk pengajaran & pembelajaran (P&P) serta pengesahan simulasi **SolidWorks Flow Simulation (SWFS)**.
 
-## Ciri-Ciri Utama
-- **Dual-Topologi Geometri 3D (Three.js):**
-  - **Segi Empat Terpotong (*Square Pocket*):** Sirip selari aluminium dengan poket bulat terpotong secara parametrik, lubang skru 4 penjuru, tapak hab motor, dan alur kabel.
-  - **Sirip Jejari (*Radial Fin*):** Sirip tersusun mengelilingi poket kipas dengan tapak bulat dan kaki *push-pin*.
-- **Rotor Kipas Paksi NACA 4412:** Penjanaan bilah 3D *lofted* dengan mod *Auto-Twist (Free Vortex)*, nisbah tirus (*taper*), dan sapuan sabit (*sweep*).
-- **Enjin Fizik Termal-Bendalir Bersepadu (*Coupled Solver*):** Memadankan Lengkung P-Q Kipas dengan Lengkung Rintangan Sirip untuk mendapatkan **Titik Operasi Sebenar ($Q_{op}, \Delta P_{op}$)**, rintangan terma ($R_{th}$), dan anggaran suhu simpang ($T_j$).
-- **Mod Pemeriksaan Visual:** Kamera pantas (`Isometrik | Depan | Sisi | Atas`), **Keratan Rentas (*Section View*)**, **Mod Meletup (*Exploded View*)**, putaran kipas, dan visualisasi garis aliran udara.
-- **Eksport CAD Sedia CFD:** Eksport **`.STEP` Multi-Body** (OpenCascade/Replicad) dan **`.STL`** (Heatsink & Rotor berasingan) dalam unit milimeter untuk SolidWorks Flow Simulation.
+## Pembaharuan Utama v4
+- **Aliran UX 4-Tab Teratur (Sifar Melimpah):** `1. Heatsink` → `2. Kipas` → `3. Haba & Operasi` → `4. Uji & Banding` (`Kunci (A)` + 4 Senario Paradoks SWFS + Cabaran Mini P&P).
+- **4 Bahan Logam Industri Sebenar:** `Al-6063-T5 (Extruded)`, `Al-1050 (Skived/Forged)`, `Al-ADC12 (Die-Cast)`, dan `Kuprum C11000`.
+- **Enjin Fizik Tertentukur Setara SWFS:**
+  - Lengkung P-Q Hibrid (**BEM 7-stesen + Pemulihan Tekanan Emparan *Shutoff***) yang mematuhi Hukum Afiniti ($Q \propto N, \Delta P \propto N^2, P \propto N^3$).
+  - Pengasingan **RPM Reka Bentuk Bilah** vs **RPM Operasi** supaya bentuk bilah fizikal kekal semasa menguji kelajuan kipas.
+  - **Model Aliran Pintas Atas (*Open-Top Bypass*)** & pembezaan laluan keluar *Square Pocket* vs *Radial*.
+  - **Rintangan Penyebaran Analitikal Lee-Song-Au** (peka saiz die cip & ketebalan tapak) + **Korelasi Teertstra** + kaedah tepat **ε-NTU**.
+- **Visualisasi 3D Kontekstual:** Togol **Peta Haba 3D** (taburan suhu pusat cip ke hujung sirip), **Zon Rotating Region** (pratinjau domain CFD), **Keratan Rentas**, **Mod Meletup**, dan **Aliran Udara**.
+- **Mod `⤢ Besarkan` (Layar Lebar):** Paparan graf telemetri layar lebar sambil mengekalkan panel kawalan 4-tab kiri hidup.
+- **Eksport CAD Web Worker & Laporan Luar Talian:** `.STEP Multi-Body`, `.STEP CFD (4-Jasad termasuk Rotating_Region)`, `.STL` Heatsink/Rotor, `.CSV` Jadual P-Q, dan **Laporan Perbandingan `.HTML` 1-Klik Luar Talian (Dua Zon)** sedia cetak PDF A4.
+- **Sedia Google Sites:** Dilengkapi `vercel.json` dengan pengepala `frame-ancestors *`.
 
-## Cara Menjalankan Secara Tempatan
-
+## Cara Menjalankan
 ```bash
-# 1. Pasang pakej
 npm install
-
-# 2. Jalankan pelayan pembangunan
 npm run dev
-
-# 3. Bina versi produksi (untuk Vercel / Netlify / GitHub Pages)
-npm run build
 ```
 
-## Struktur Projek
-```text
-src/
-├── config/slimPresets.ts      # Pratetap industri profil slim & sifat bahan
-├── core/
-│   ├── types.ts               # Skema parameter & hasil analisis
-│   ├── fanPhysics.ts          # Aerodinamik bilah NACA 4412 & lengkung P-Q kipas
-│   ├── coupledPhysics.ts      # Enjin gabungan rintangan sirip + termal
-│   ├── geometryBuilder.ts     # Penjana mesh 3D Heatsink & Rotor
-│   └── cadExporter.ts         # Eksport STEP (Multi-Body) & STL
-└── components/
-    ├── Viewport3D.tsx         # Kanvas 3D studio cerah + keratan rentas
-    ├── TopCameraBar.tsx       # Bar kamera & mod pemeriksaan visual
-    ├── ControlPanel.tsx       # Panel kawalan kiri (4 seksyen)
-    └── AnalysisPanel.tsx      # Panel analisis kanan (Aerodinamik + Termal P-Q)
+## Bina Versi Produksi
+```bash
+npm run build
 ```

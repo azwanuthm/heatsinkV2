@@ -7,4 +7,7 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['replicad-opencascadejs'],
   },
+  worker: {
+    format: 'es',
+  },
 });

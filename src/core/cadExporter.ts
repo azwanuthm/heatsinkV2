@@ -1,13 +1,8 @@
 import * as THREE from 'three';
-import {
-  evaluateEmbeddedFan,
-  getBladeSweepMm,
-  getStationChordMm,
-  getThinAirfoilPoints,
-} from './fanPhysics';
-import { SlimCoolerParams } from './types';
+import { MATERIALS } from '../config/slimPresets';
+import { CadExportMode, CoupledThermalResult, SlimCoolerParams } from './types';
 
-function triggerDownload(blob: Blob, filename: string) {
+export function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -26,7 +21,8 @@ export function exportGroupToSTL(
   solidName: string,
   filename: string
 ): void {
-  let stl = `solid ${solidName}\n`;
+  let stl = `solid ${solidName}
+`;
   const vA = new THREE.Vector3();
   const vB = new THREE.Vector3();
   const vC = new THREE.Vector3();
@@ -48,12 +44,19 @@ export function exportGroupToSTL(
         cb.subVectors(vC, vB);
         ab.subVectors(vA, vB);
         cb.cross(ab).normalize();
-        stl += `facet normal ${cb.x.toFixed(6)} ${cb.y.toFixed(6)} ${cb.z.toFixed(6)}\n`;
-        stl += `  outer loop\n`;
-        stl += `    vertex ${(vA.x * 1000).toFixed(4)} ${(vA.y * 1000).toFixed(4)} ${(vA.z * 1000).toFixed(4)}\n`;
-        stl += `    vertex ${(vB.x * 1000).toFixed(4)} ${(vB.y * 1000).toFixed(4)} ${(vB.z * 1000).toFixed(4)}\n`;
-        stl += `    vertex ${(vC.x * 1000).toFixed(4)} ${(vC.y * 1000).toFixed(4)} ${(vC.z * 1000).toFixed(4)}\n`;
-        stl += `  endloop\nendfacet\n`;
+        stl += `facet normal ${cb.x.toFixed(6)} ${cb.y.toFixed(6)} ${cb.z.toFixed(6)}
+`;
+        stl += `  outer loop
+`;
+        stl += `    vertex ${(vA.x * 1000).toFixed(4)} ${(vA.y * 1000).toFixed(4)} ${(vA.z * 1000).toFixed(4)}
+`;
+        stl += `    vertex ${(vB.x * 1000).toFixed(4)} ${(vB.y * 1000).toFixed(4)} ${(vB.z * 1000).toFixed(4)}
+`;
+        stl += `    vertex ${(vC.x * 1000).toFixed(4)} ${(vC.y * 1000).toFixed(4)} ${(vC.z * 1000).toFixed(4)}
+`;
+        stl += `  endloop
+endfacet
+`;
       };
 
       if (idx) {
@@ -68,241 +71,101 @@ export function exportGroupToSTL(
     }
   });
 
-  stl += `endsolid ${solidName}\n`;
+  stl += `endsolid ${solidName}
+`;
   triggerDownload(new Blob([stl], { type: 'application/sla' }), filename);
 }
 
-let ocInstance: any = null;
-
-async function initOpenCascade(): Promise<any> {
-  if (ocInstance) return ocInstance;
-
-  const { setOC } = await import('replicad');
-  // @ts-ignore - fail wasm diuruskan oleh Vite ?url
-  const opencascade = (await import('replicad-opencascadejs/src/replicad_single.js')).default;
-  // @ts-ignore
-  const opencascadeWasm = (await import('replicad-opencascadejs/src/replicad_single.wasm?url')).default;
-
-  const OC = await (opencascade as any)({
-    locateFile: () => opencascadeWasm,
-  });
-
-  setOC(OC);
-  ocInstance = OC;
-  return OC;
-}
-
-function makeBladeSectionWire(
-  u: number,
+/**
+ * Eksport Jadual Lengkung P-Q & Ringkasan Parameter dalam format .CSV (Excel / SWFS Fan Curve)
+ */
+export function exportAnalysisCSV(
   params: SlimCoolerParams,
-  stations: { twistDeg: number }[],
-  rotorCenterZ: number,
-  maxBladeH: number,
-  makeLine: any,
-  assembleWire: any
-) {
-  const f = Math.max(0, Math.min(1, u));
-  const r = Math.max(3, params.hubRadiusMm + u * params.bladeSpanMm);
+  result: CoupledThermalResult
+): void {
+  const mat = MATERIALS[params.materialId];
+  const lines: string[] = [
+    '# Studio CAD Heatsink Slim & Kipas Embedded (v4) - Data Perbandingan SWFS',
+    `# Kod Konfigurasi,${result.configCode}`,
+    `# Bahan,${mat.name},k=${mat.kThermal} W/mK,rho=${mat.density} kg/m3`,
+    `# Dimensi (mm),W=${params.baseWidthMm},L=${params.baseLengthMm},H=${params.totalHeightMm},tb=${params.baseThicknessMm},N=${params.finCount},t=${params.finThicknessMm}`,
+    `# Kipas,RPM_Op=${params.rpm},RPM_Reka=${params.designRpm},Bilah=${params.bladeCount},D_Fan=${result.fan.fanDiameterMm.toFixed(1)}mm,D_Poket=${result.fan.pocketDiameterMm.toFixed(1)}mm,D_RotReg=${result.fan.rotatingRegionDiaMm.toFixed(1)}mm`,
+    `# Termal,TDP=${params.tdpWatts}W,Die=${params.dieSizeMm}x${params.dieSizeMm}mm,R_TIM=${params.timResistance} C/W,Tj=${result.junctionTempC.toFixed(2)} C,Tout=${result.airOutletTempC.toFixed(2)} C,R_hs=${result.thermalResistance.toFixed(3)} C/W`,
+    '',
+    'Aliran_CFM,Aliran_m3s,Tekanan_Kipas_Pa,Rintangan_Sirip_Pa,Aliran_Pintas_Pct',
+  ];
 
-  const scaled = f * (stations.length - 1);
-  const i0 = Math.min(stations.length - 1, Math.floor(scaled));
-  const i1 = Math.min(stations.length - 1, i0 + 1);
-  const t = scaled - i0;
-  const twistDeg = Math.max(
-    8,
-    Math.min(72, stations[i0].twistDeg * (1 - t) + stations[i1].twistDeg * t)
-  );
-  const twistRad = (twistDeg * Math.PI) / 180;
-
-  const chord = getStationChordMm(f, params);
-  const projectedH = chord * Math.sin(twistRad);
-  const effChord = projectedH > maxBladeH ? (chord * maxBladeH) / projectedH : chord;
-
-  const camberPct =
-    params.camberRootPct + (params.camberTipPct - params.camberRootPct) * f;
-  const thickPct =
-    params.thickRootPct + (params.thickTipPct - params.thickRootPct) * f;
-  const sweepMm = getBladeSweepMm(f, params);
-
-  const profile = getThinAirfoilPoints(camberPct, thickPct, 18);
-
-  const pts: [number, number, number][] = profile.map(({ x, y }) => {
-    const lx = (0.45 - x) * effChord;
-    const ly = y * effChord;
-
-    const tang = lx * Math.cos(twistRad) - ly * Math.sin(twistRad) + sweepMm;
-    const zLocal = lx * Math.sin(twistRad) + ly * Math.cos(twistRad);
-
-    const angle = -tang / r;
-    return [r * Math.cos(angle), r * Math.sin(angle), rotorCenterZ + zLocal];
-  });
-
-  const edges: any[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    const p1 = pts[i];
-    const p2 = pts[(i + 1) % pts.length];
-    const dist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]);
-    if (dist > 1e-4) {
-      edges.push(makeLine(p1, p2));
-    }
-  }
-
-  const wire = assembleWire(edges);
-  return wire.wrapped;
-}
-
-function buildLoftedBladeSolid(
-  oc: any,
-  params: SlimCoolerParams,
-  stations: { twistDeg: number }[],
-  rotorCenterZ: number,
-  maxBladeH: number,
-  cast: any,
-  makeLine: any,
-  assembleWire: any
-) {
-  const thru = new oc.BRepOffsetAPI_ThruSections(true, false, 1e-3);
-  const uStations = [-0.04, 0.08, 0.25, 0.45, 0.65, 0.85, 1.0];
-
-  for (const u of uStations) {
-    const wire = makeBladeSectionWire(
-      u,
-      params,
-      stations,
-      rotorCenterZ,
-      maxBladeH,
-      makeLine,
-      assembleWire
+  for (const pt of result.pqCurve) {
+    lines.push(
+      `${pt.cfm.toFixed(3)},${pt.flowM3s.toFixed(6)},${pt.fanPressurePa.toFixed(3)},${pt.sysPressurePa.toFixed(3)},${pt.bypassPct.toFixed(2)}`
     );
-    thru.AddWire(wire);
   }
 
-  thru.Build(new oc.Message_ProgressRange_1());
-  const solid = cast(thru.Shape());
-  thru.delete();
-  return solid;
+  lines.push('');
+  lines.push('Stesen_Bilah,Jejari_mm,Kord_mm,U_ms,Vz_ms,W_ms,Phi_deg,Twist_deg,Alpha_deg,CL,CD,Stall');
+  for (const st of result.fan.stations) {
+    lines.push(
+      `"${st.label}",${st.rMm.toFixed(2)},${st.chordMm.toFixed(2)},${st.uSpeed.toFixed(2)},${st.vzSpeed.toFixed(2)},${st.wSpeed.toFixed(2)},${st.phiDeg.toFixed(2)},${st.twistDeg.toFixed(2)},${st.alphaDeg.toFixed(2)},${st.cl.toFixed(3)},${st.cd.toFixed(4)},${st.isStalled ? 'YA' : 'TIDAK'}`
+    );
+  }
+
+  triggerDownload(
+    new Blob([lines.join('
+')], { type: 'text/csv;charset=utf-8' }),
+    `${result.configCode}-SWFS-data.csv`
+  );
 }
+
+let sharedWorker: Worker | null = null;
 
 /**
- * Eksport Multi-Body .STEP:
- * 1) Badan Heatsink (Poket Bulat / Sirip Jejari + Hub Boss)
- * 2) Rotor Kipas Penuh (Hab + Bilah Lofted NURBS + Barrier Ring jika aktif)
- * 3) Cip Silikon di bawah tapak
+ * Menjalankan eksport .STEP di dalam Web Worker (tidak membekukan antara muka)
  */
-export async function exportMultiBodySTEP(params: SlimCoolerParams): Promise<void> {
-  const oc = await initOpenCascade();
+export function exportSTEPViaWorker(
+  mode: CadExportMode,
+  params: SlimCoolerParams,
+  onProgress?: (msg: string) => void
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    try {
+      if (!sharedWorker) {
+        sharedWorker = new Worker(new URL('./cad.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+      }
 
-  const {
-    makeBaseBox,
-    makeCylinder,
-    makeCompound,
-    makeLine,
-    assembleWire,
-    cast,
-  } = await import('replicad');
+      const worker = sharedWorker;
 
-  const fanPerf = evaluateEmbeddedFan(params);
+      const handleMessage = (e: MessageEvent) => {
+        const data = e.data;
+        if (data.type === 'progress') {
+          onProgress?.(data.message);
+        } else if (data.type === 'done') {
+          worker.removeEventListener('message', handleMessage);
+          worker.removeEventListener('error', handleError);
+          const blob = new Blob([data.buffer], { type: 'application/step' });
+          triggerDownload(blob, data.filename);
+          resolve();
+        } else if (data.type === 'error') {
+          worker.removeEventListener('message', handleMessage);
+          worker.removeEventListener('error', handleError);
+          reject(new Error(data.message));
+        }
+      };
 
-  const W = params.baseWidthMm;
-  const L = params.topology === 'radial' ? params.baseWidthMm : params.baseLengthMm;
-  const tb = params.baseThicknessMm;
-  const finH = Math.max(4, params.totalHeightMm - tb);
-  const tFin = params.finThicknessMm;
-  const N = params.finCount;
+      const handleError = (err: ErrorEvent) => {
+        worker.removeEventListener('message', handleMessage);
+        worker.removeEventListener('error', handleError);
+        sharedWorker?.terminate();
+        sharedWorker = null;
+        reject(new Error(err.message || 'Ralat Web Worker CAD'));
+      };
 
-  const rHub = params.hubRadiusMm;
-  const rTip = params.hubRadiusMm + params.bladeSpanMm;
-  const rPocket = fanPerf.pocketDiameterMm / 2;
-  const rHubBoss = Math.max(6, rHub * 0.78);
-  const bossH = Math.min(4, finH * 0.25);
-
-  const rotorH = Math.min(finH - 1, params.rotorHeightMm);
-  const rotorCenterZ = tb + bossH + rotorH / 2 + 1.0;
-  const maxBladeH = Math.max(4, rotorH - 1.2);
-
-  let heatSink: any;
-
-  if (params.topology === 'square-pocket') {
-    heatSink = makeBaseBox(W, L, tb);
-    const pitch = N > 1 ? (W - tFin) / (N - 1) : 0;
-    for (let i = 0; i < N; i++) {
-      const xPos = N > 1 ? -W / 2 + tFin / 2 + i * pitch : 0;
-      const fin = makeBaseBox(tFin, L, finH).translate([xPos, 0, tb]);
-      heatSink = heatSink.fuse(fin);
+      worker.addEventListener('message', handleMessage);
+      worker.addEventListener('error', handleError);
+      worker.postMessage({ mode, params });
+    } catch (err) {
+      reject(err);
     }
-    const pocketCut = makeCylinder(rPocket, finH + 2, [0, 0, tb], [0, 0, 1]);
-    heatSink = heatSink.cut(pocketCut);
-  } else {
-    const rOuter = W / 2;
-    heatSink = makeCylinder(rOuter, tb, [0, 0, 0], [0, 0, 1]);
-    const radialLen = Math.max(4, rOuter - rPocket);
-    for (let i = 0; i < N; i++) {
-      const angleDeg = (i / N) * 360;
-      const rMid = rPocket + radialLen / 2;
-      const fin = makeBaseBox(radialLen, tFin, finH)
-        .translate([rMid, 0, tb])
-        .rotate(angleDeg, [0, 0, 0], [0, 0, 1]);
-      heatSink = heatSink.fuse(fin);
-    }
-  }
-
-  const hubBoss = makeCylinder(rHubBoss, bossH, [0, 0, tb], [0, 0, 1]);
-  heatSink = heatSink.fuse(hubBoss);
-
-  let rotorBody = makeCylinder(
-    rHub,
-    rotorH,
-    [0, 0, rotorCenterZ - rotorH / 2],
-    [0, 0, 1]
-  );
-
-  const baseBlade = buildLoftedBladeSolid(
-    oc,
-    params,
-    fanPerf.stations,
-    rotorCenterZ,
-    maxBladeH,
-    cast,
-    makeLine,
-    assembleWire
-  );
-
-  for (let b = 0; b < params.bladeCount; b++) {
-    const angleDeg = (b * 360) / params.bladeCount;
-    const rotatedBlade =
-      b === 0
-        ? baseBlade
-        : baseBlade.clone().rotate(angleDeg, [0, 0, 0], [0, 0, 1]);
-    rotorBody = rotorBody.fuse(rotatedBlade);
-  }
-
-  if (params.barrierRing) {
-    const ringH = rotorH * 0.72;
-    const outerRing = makeCylinder(
-      rTip + 1.2,
-      ringH,
-      [0, 0, rotorCenterZ - ringH / 2],
-      [0, 0, 1]
-    );
-    const innerRingCut = makeCylinder(
-      Math.max(4, rTip - 0.4),
-      ringH + 2,
-      [0, 0, rotorCenterZ - ringH / 2 - 1],
-      [0, 0, 1]
-    );
-    const ringSolid = outerRing.cut(innerRingCut);
-    rotorBody = rotorBody.fuse(ringSolid);
-  }
-
-  const dieW = Math.min(W * 0.42, 36);
-  const chipBody = makeBaseBox(dieW, dieW, 2.2).translate([0, 0, -2.2]);
-
-  const compound = makeCompound([heatSink, rotorBody, chipBody]);
-  const blob = compound.blobSTEP();
-
-  const tag = params.topology === 'radial' ? 'radial' : 'square';
-  triggerDownload(
-    blob,
-    `slim-heatsink-${tag}-${Math.round(W)}x${Math.round(params.totalHeightMm)}mm.step`
-  );
+  });
 }

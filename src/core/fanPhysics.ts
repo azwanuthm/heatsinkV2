@@ -1,35 +1,73 @@
 import { FanPerformance, SlimCoolerParams, StationResult } from './types';
 
 export const AIR_DENSITY = 1.184; // kg/m^3 pada ~25-30°C
+export const AIR_MU_FAN = 1.85e-5; // Pa·s
 export const CFM_PER_M3S = 2118.88;
 
 /**
- * Polar aerofoil Low-Re dengan pemulihan pasca-stall realistik (gaya Viterna)
+ * Polar aerofoil Low-Re v4.2:
+ * - Mengambil kira anjakan stall mengikut arah Sweep (+Fwd menunda stall, -Bwd mempercepat stall)
+ * - Mengambil kira seretan bentuk & had stall mengikut Ketebalan Bilah (t/c)
+ * - Mengambil kira pemisahan lapisan sempadan apabila Camber ekstrem (>9.5%)
  */
 export function getLowRePolar(
   alphaDeg: number,
-  camberPct = 6.0
-): { cl: number; cd: number; stalled: boolean } {
-  const stallAngle = 12.5;
-  const zeroLiftAngle = -0.85 * camberPct;
+  camberPct = 6.0,
+  thickPct = 6.0,
+  sweepDeg = 0.0
+): { cl: number; cd: number; stalled: boolean; stallAngleDeg: number } {
+  const sweepStallShift =
+    sweepDeg >= 0
+      ? sweepDeg <= 42
+        ? Math.min(3.0, 0.1 * sweepDeg)
+        : Math.max(0.5, 3.0 - 0.08 * (sweepDeg - 42))
+      : Math.max(-2.5, 0.09 * sweepDeg);
 
-  if (alphaDeg <= stallAngle && alphaDeg >= -8) {
-    const cl = Math.min(1.65, 0.102 * (alphaDeg - zeroLiftAngle));
-    const cd = 0.014 + 0.00045 * Math.pow(alphaDeg - 2.0, 2);
-    return { cl, cd, stalled: false };
+  const thickStallShift =
+    thickPct < 4.5
+      ? -0.65 * (4.5 - thickPct)
+      : Math.min(1.0, 0.25 * (thickPct - 4.5)) - Math.max(0, 0.25 * (thickPct - 9.5));
+
+  const camberStallPenalty = Math.max(0, 0.65 * (camberPct - 9.0));
+  const stallAngleDeg = Math.max(
+    7.0,
+    Math.min(16.0, 12.5 + sweepStallShift + thickStallShift - camberStallPenalty)
+  );
+
+  // Camber > 9.5% mengalami pemisahan aliran pada sisi sedutan (kecekapan menurun)
+  const effCamber =
+    camberPct <= 9.5 ? camberPct : Math.max(5.5, 9.5 - 0.45 * (camberPct - 9.5));
+  const zeroLiftAngle = -0.82 * effCamber;
+
+  // Seretan profil asas: ketebalan (form drag) + pemisahan camber ekstrem + crossflow sweep
+  const cd0Thick = 0.011 + 0.0018 * thickPct + 0.00055 * thickPct * thickPct;
+  const cd0Camber = 0.0065 * Math.pow(Math.max(0, camberPct - 9.0), 1.55);
+  const cdSweep = 0.00016 * Math.pow(Math.max(0, Math.abs(sweepDeg) - 28.0), 1.6);
+  const cdBase = cd0Thick + cd0Camber + cdSweep;
+
+  if (alphaDeg <= stallAngleDeg && alphaDeg >= -8) {
+    const clSlope =
+      0.102 *
+      (1 - Math.max(0, (thickPct - 8.5) * 0.028)) *
+      (1 - Math.max(0, (camberPct - 9.5) * 0.032));
+    const clMax = Math.min(1.66, 1.48 + 0.025 * Math.min(effCamber, 9.5));
+    const cl = Math.min(clMax, clSlope * (alphaDeg - zeroLiftAngle));
+    const cd = cdBase + 0.00048 * Math.pow(alphaDeg - 2.0, 2);
+    return { cl, cd, stalled: false, stallAngleDeg };
   }
 
-  if (alphaDeg > stallAngle) {
-    const excess = alphaDeg - stallAngle;
+  if (alphaDeg > stallAngleDeg) {
+    const excess = alphaDeg - stallAngleDeg;
+    const clPeak = Math.min(1.65, 0.102 * (stallAngleDeg - zeroLiftAngle));
     const cl = Math.max(
-      0.55,
-      1.55 - 0.065 * Math.min(excess, 15.0) - 0.01 * Math.max(0, excess - 15.0)
+      0.48,
+      clPeak - 0.068 * Math.min(excess, 15.0) - 0.01 * Math.max(0, excess - 15.0)
     );
-    const cd = Math.min(1.35, 0.08 + 0.022 * excess);
-    return { cl, cd, stalled: true };
+    const cd = Math.min(1.45, cdBase + 0.065 + 0.024 * excess);
+    return { cl, cd, stalled: true, stallAngleDeg };
   }
 
-  return { cl: -0.3, cd: 0.09, stalled: true };
+  return { cl: -0.3, cd: cdBase + 0.09, stalled: true, stallAngleDeg };
 }
 
 /**
@@ -88,6 +126,19 @@ export function getBladeSweepMm(u: number, params: SlimCoolerParams): number {
 }
 
 /**
+ * Sudut sapuan tempatan Lambda(r) = atan(d(sweep)/dr) dalam radian
+ */
+export function getLocalSweepRad(f: number, params: SlimCoolerParams): number {
+  if (params.sweepMode === 'straight' || Math.abs(params.sweepMm) < 1e-4) return 0;
+  const du = 0.01;
+  const u0 = Math.max(0, f - du);
+  const u1 = Math.min(1, f + du);
+  const ds = getBladeSweepMm(u1, params) - getBladeSweepMm(u0, params);
+  const dr = (u1 - u0) * Math.max(4, params.bladeSpanMm);
+  return Math.atan2(ds, dr);
+}
+
+/**
  * Kord bilah pada stesen jejari u ∈ [0, 1] dengan Taper & Mid-Bulge
  */
 export function getStationChordMm(u: number, params: SlimCoolerParams): number {
@@ -98,8 +149,7 @@ export function getStationChordMm(u: number, params: SlimCoolerParams): number {
 
 /**
  * Sudut pitch/twist fizikal bilah pada stesen f ∈ [0, 1].
- * Diasingkan daripada RPM operasi & rintangan sistem (guna designRpm & targetVz)
- * supaya geometri fizikal bilah kekal tetap semasa ujian perbandingan SWFS.
+ * Diasingkan daripada RPM operasi & rintangan sistem supaya geometri bilah kekal tetap.
  */
 export function getPhysicalBladeTwistDeg(
   f: number,
@@ -117,10 +167,11 @@ export function getPhysicalBladeTwistDeg(
 }
 
 /**
- * Menilai prestasi hibrid BEM + Pemulihan Pam Emparan (v4.1):
- * Menghapuskan artifak puncak berganda (double-hump) pada lengkung P-Q dengan
- * menggabungkan pemulihan emparan pada elemen bilah terpegun di zon aliran rendah
- * serta komponen pam jejari berlebar Gaussian 0.25.
+ * Menilai prestasi hibrid BEM 3D + Pemulihan Pam Emparan (v4.2):
+ * - Simple Sweep Theory (cos Lambda) + Crossflow Drag + Anjakan Stall Sweep
+ * - Weinig Cascade Solidity Blockage apabila sigma > 0.85
+ * - Ketebalan & Camber Ekstrem dalam Polar Low-Re
+ * - Geseran Viskos Gelang Berputar (Barrier Ring) pada kuasa aci
  */
 export function evaluateFanAtAxialVelocity(
   vzMs: number,
@@ -130,8 +181,13 @@ export function evaluateFanAtAxialVelocity(
   staticPressurePa: number;
   shaftPowerW: number;
   hasStall: boolean;
+  negAlphaCount: number;
+  avgAlphaDeg: number;
   minAlphaDeg: number;
   maxAlphaDeg: number;
+  midSolidity: number;
+  tipSweepDeg: number;
+  maxAbsSweepDeg: number;
   stations: StationResult[];
 } {
   const activeRpm = rpmOverride ?? params.rpm;
@@ -155,13 +211,12 @@ export function evaluateFanAtAxialVelocity(
   ];
 
   const clearanceRatio = params.tipClearanceMm / Math.max(8, params.bladeSpanMm);
-  const ringBonus = params.barrierRing ? 0.55 : 1.0;
+  const ringBonus = params.barrierRing ? 0.42 : 1.0;
   const tipLossFactor = Math.max(0.65, 1 - 1.35 * clearanceRatio * ringBonus);
   const maxBladeHM = Math.max(0.004, (params.rotorHeightMm - 1.2) / 1000);
 
   const vzSafe = Math.max(0.02, vzMs);
   const flowCoeff = vzSafe / Math.max(0.5, uTipMs);
-  // Pemberat pemulihan emparan: kuat di zon shutoff (Q->0), melandai pada aliran tinggi
   const stallRecWeight = Math.exp(-Math.pow(flowCoeff / 0.32, 2));
 
   const stations: StationResult[] = [];
@@ -170,7 +225,10 @@ export function evaluateFanAtAxialVelocity(
   let totalTorqueNm = 0;
   let minAlphaDeg = 90;
   let maxAlphaDeg = -90;
+  let sumAlphaDeg = 0;
   let stalledStations = 0;
+  let negAlphaCount = 0;
+  let maxAbsSweepDeg = 0;
 
   for (let i = 0; i < stationCount; i++) {
     const f = i / (stationCount - 1);
@@ -189,20 +247,49 @@ export function evaluateFanAtAxialVelocity(
 
     const camberPct =
       params.camberRootPct + (params.camberTipPct - params.camberRootPct) * f;
+    const thickPct =
+      params.thickRootPct + (params.thickTipPct - params.thickRootPct) * f;
+
+    const sweepRad = getLocalSweepRad(f, params);
+    const sweepDeg = (sweepRad * 180) / Math.PI;
+    if (Math.abs(sweepDeg) > maxAbsSweepDeg) maxAbsSweepDeg = Math.abs(sweepDeg);
+    const cosSweep = Math.max(0.45, Math.cos(sweepRad));
+
+    // Gangguan kekisi bilah (Weinig Cascade Interference) apabila solidity tempatan > 0.85
+    const solidityLoc = (params.bladeCount * chordMm) / (2 * Math.PI * rMm);
+    let cascadeLiftEff = 1.0;
+    let cascadeCdExtra = 0.0;
+    if (solidityLoc > 0.85) {
+      const exS = solidityLoc - 0.85;
+      cascadeLiftEff = 1 / (1 + 0.95 * Math.pow(exS, 1.55));
+      cascadeCdExtra = 0.045 * Math.pow(exS, 1.6);
+    }
 
     const phiRad = Math.atan2(vzSafe, Math.max(0.05, uSpeed));
     const phiDeg = (phiRad * 180) / Math.PI;
     const alphaDeg = twistDeg - phiDeg;
 
-    const { cl, cd, stalled } = getLowRePolar(alphaDeg, camberPct);
+    sumAlphaDeg += alphaDeg;
     if (alphaDeg < minAlphaDeg) minAlphaDeg = alphaDeg;
     if (alphaDeg > maxAlphaDeg) maxAlphaDeg = alphaDeg;
+    if (alphaDeg < -0.5) negAlphaCount++;
+
+    const { cl: clRaw, cd: cdRaw, stalled, stallAngleDeg } = getLowRePolar(
+      alphaDeg,
+      camberPct,
+      thickPct,
+      sweepDeg
+    );
     if (stalled) stalledStations++;
+
+    // Terapkan Simple Sweep cos(Lambda) dan faktor kekisi bilah
+    const clEff = clRaw * cosSweep * cascadeLiftEff;
+    const cdEff = cdRaw + cascadeCdExtra;
 
     const wSpeed = Math.hypot(uSpeed, vzSafe);
     const qDyn = 0.5 * AIR_DENSITY * wSpeed * wSpeed;
-    const dL = qDyn * chordM * cl * drM;
-    const dD = qDyn * chordM * cd * drM;
+    const dL = qDyn * chordM * clEff * drM;
+    const dD = qDyn * chordM * cdEff * drM;
 
     const dT =
       params.bladeCount *
@@ -215,10 +302,14 @@ export function evaluateFanAtAxialVelocity(
     totalTorqueNm += Math.max(0, dQ);
 
     // Pampasan pam emparan 3D pada elemen bilah terpegun di zon aliran rendah
-    if (alphaDeg > 12.5) {
-      const ex = alphaDeg - 12.5;
+    if (alphaDeg > stallAngleDeg) {
+      const ex = alphaDeg - stallAngleDeg;
       const clStallRec =
-        (1.55 - cl) * (0.88 + 0.018 * Math.min(ex, 25.0)) * stallRecWeight;
+        Math.max(0, 1.55 - clRaw) *
+        (0.88 + 0.018 * Math.min(ex, 25.0)) *
+        stallRecWeight *
+        cosSweep *
+        cascadeLiftEff;
       const dLRec = qDyn * chordM * clStallRec * drM;
       totalCentrifCompN +=
         params.bladeCount * dLRec * Math.cos(phiRad) * tipLossFactor;
@@ -236,27 +327,45 @@ export function evaluateFanAtAxialVelocity(
       phiDeg,
       alphaDeg,
       twistDeg,
-      cl,
-      cd,
+      sweepDeg,
+      stallAngleDeg,
+      solidity: solidityLoc,
+      cl: clEff,
+      cd: cdEff,
       isStalled: stalled,
     });
+  }
+
+  // Tambahan tork geseran viskos permukaan luar gelang berputar (Barrier Ring)
+  if (params.barrierRing) {
+    const ringHM = Math.min(maxBladeHM, (params.rotorHeightMm * 0.72) / 1000);
+    const reRing = (AIR_DENSITY * uTipMs * rTipM) / AIR_MU_FAN;
+    const cfRing = 0.074 / Math.pow(Math.max(1000, reRing), 0.2);
+    const ringAreaM2 = 2 * Math.PI * (rTipM + 0.0012) * ringHM;
+    totalTorqueNm +=
+      0.5 * AIR_DENSITY * uTipMs * uTipMs * cfRing * ringAreaM2 * rTipM * 2.2;
   }
 
   const dpBem = Math.max(0, totalThrustN / sweptAreaM2);
   const dpRec = Math.max(0, totalCentrifCompN / sweptAreaM2);
 
-  // Komponen tekanan pam jejari asas (lebar Gaussian 0.25 -> pelana stall licin tanpa puncak surge)
-  const midChord = getStationChordMm(0.5, params);
-  const solidity =
-    (params.bladeCount * midChord) /
-    (2 * Math.PI * (params.hubRadiusMm + 0.5 * params.bladeSpanMm));
+  const midSolidity = stations[3].solidity;
+  const tipSweepDeg = stations[6].sweepDeg;
+  const solEffRad =
+    Math.min(1.25, 0.55 + 0.65 * midSolidity) /
+    (1 + 0.55 * Math.pow(Math.max(0, midSolidity - 1.1), 1.6));
   const centrifWeight = Math.exp(-Math.pow(flowCoeff / 0.25, 2));
   const hFactor = Math.min(1.15, Math.max(0.6, params.rotorHeightMm / 16));
+  const outerCosSweep = Math.max(
+    0.55,
+    Math.cos((stations[5].sweepDeg * Math.PI) / 180)
+  );
   const dpRadial =
     centrifWeight *
     0.24 *
-    Math.min(1.35, 0.55 + 0.65 * solidity) *
+    solEffRad *
     hFactor *
+    outerCosSweep *
     tipLossFactor *
     0.5 *
     AIR_DENSITY *
@@ -270,8 +379,13 @@ export function evaluateFanAtAxialVelocity(
     staticPressurePa,
     shaftPowerW,
     hasStall: stalledStations >= 2,
+    negAlphaCount,
+    avgAlphaDeg: sumAlphaDeg / stationCount,
     minAlphaDeg,
     maxAlphaDeg,
+    midSolidity,
+    tipSweepDeg,
+    maxAbsSweepDeg,
     stations,
   };
 }
@@ -333,6 +447,9 @@ export function evaluateEmbeddedFan(
     shutoffPressurePa: shutoffRes.staticPressurePa,
     maxStaticPressurePa: Math.max(shutoffRes.staticPressurePa, designRes.staticPressurePa),
     shaftPowerW: designRes.shaftPowerW,
+    midSolidity: designRes.midSolidity,
+    tipSweepDeg: designRes.tipSweepDeg,
+    maxAbsSweepDeg: designRes.maxAbsSweepDeg,
     minAlphaDeg: designRes.minAlphaDeg,
     maxAlphaDeg: designRes.maxAlphaDeg,
     hasStallRisk: designRes.hasStall,

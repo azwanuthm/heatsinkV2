@@ -19,7 +19,7 @@ export default function GuideModal({ isOpen, onClose, params, result }: Props) {
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
-              Panduan Pengesahan CFD · v4.1
+              Panduan Pengesahan CFD · v4.2
             </p>
             <h2 className="text-base font-bold text-slate-900">
               Persediaan SolidWorks Flow Simulation (SWFS)
@@ -76,7 +76,7 @@ export default function GuideModal({ isOpen, onClose, params, result }: Props) {
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
             <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-900">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              Sasaran Perbandingan (SWFS Goals vs Enjin Dua-Zon v4.1)
+              Sasaran Perbandingan (SWFS Goals vs Enjin Dua-Zon v4.2)
             </h3>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div className="rounded-lg bg-white p-2 border border-slate-100">

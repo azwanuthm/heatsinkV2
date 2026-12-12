@@ -68,7 +68,7 @@ export function exportGroupToSTL(
 }
 
 /**
- * Eksport Jadual Lengkung P-Q & Ringkasan Parameter v4.1 dalam format .CSV
+ * Eksport Jadual Lengkung P-Q & Ringkasan Parameter v4.2 dalam format .CSV
  */
 export function exportAnalysisCSV(
   params: SlimCoolerParams,
@@ -76,7 +76,7 @@ export function exportAnalysisCSV(
 ): void {
   const mat = MATERIALS[params.materialId];
   const lines: string[] = [
-    '# Studio CAD Heatsink Slim & Kipas Embedded (v4.1) - Data Perbandingan SWFS',
+    '# Studio CAD Heatsink Slim & Kipas Embedded (v4.2) - Data Perbandingan SWFS',
     `# Kod Konfigurasi,${result.configCode}`,
     `# Bahan,${mat.name},DFM=${result.dfmMethod},k=${mat.kThermal} W/mK,rho=${mat.density} kg/m3`,
     `# Dimensi (mm),W=${params.baseWidthMm},L=${params.baseLengthMm},H=${params.totalHeightMm},tb=${params.baseThicknessMm},N=${params.finCount},t=${params.finThicknessMm}`,
@@ -94,10 +94,10 @@ export function exportAnalysisCSV(
   }
 
   lines.push('');
-  lines.push('Stesen_Bilah,Jejari_mm,Kord_mm,U_ms,Vz_ms,W_ms,Phi_deg,Twist_deg,Alpha_deg,CL,CD,Stall');
+  lines.push('Stesen_Bilah,Jejari_mm,Kord_mm,U_ms,Vz_ms,W_ms,Phi_deg,Twist_deg,Alpha_deg,Sweep_deg,StallLimit_deg,Solidity,CL,CD,Stall');
   for (const st of result.fan.stations) {
     lines.push(
-      `"${st.label}",${st.rMm.toFixed(2)},${st.chordMm.toFixed(2)},${st.uSpeed.toFixed(2)},${st.vzSpeed.toFixed(2)},${st.wSpeed.toFixed(2)},${st.phiDeg.toFixed(2)},${st.twistDeg.toFixed(2)},${st.alphaDeg.toFixed(2)},${st.cl.toFixed(3)},${st.cd.toFixed(4)},${st.isStalled ? 'YA' : 'TIDAK'}`
+      `"${st.label}",${st.rMm.toFixed(2)},${st.chordMm.toFixed(2)},${st.uSpeed.toFixed(2)},${st.vzSpeed.toFixed(2)},${st.wSpeed.toFixed(2)},${st.phiDeg.toFixed(2)},${st.twistDeg.toFixed(2)},${st.alphaDeg.toFixed(2)},${st.sweepDeg.toFixed(2)},${st.stallAngleDeg.toFixed(2)},${st.solidity.toFixed(3)},${st.cl.toFixed(3)},${st.cd.toFixed(4)},${st.isStalled ? 'YA' : 'TIDAK'}`
     );
   }
 

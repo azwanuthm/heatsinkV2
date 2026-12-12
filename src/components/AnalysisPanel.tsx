@@ -530,7 +530,7 @@ function AeroDetailCard({
           <div>
             <h3 className="text-[11px] font-bold text-slate-900">Keratan Aerofoil &amp; Halaju</h3>
             <p className="text-[9.5px] text-slate-500">
-              r={station.rMm.toFixed(1)}mm · Kord={station.chordMm.toFixed(1)}mm · α={station.alphaDeg.toFixed(1)}°
+              r={station.rMm.toFixed(1)}mm · Kord={station.chordMm.toFixed(1)}mm · Λ={station.sweepDeg.toFixed(0)}° · σ={station.solidity.toFixed(2)}
             </p>
           </div>
           <select
@@ -595,7 +595,7 @@ function AeroDetailCard({
       <div className="rounded-xl border border-slate-100 bg-slate-50/75 p-2.5">
         <div className="mb-1 flex items-center justify-between text-[10px]">
           <span className="font-bold text-slate-800">Taburan Sudut Serangan (α) Sepanjang Span</span>
-          <span className="font-semibold text-red-500">Had Stall 12.5°</span>
+          <span className="font-semibold text-red-500">Had Stall ~{station.stallAngleDeg.toFixed(1)}°</span>
         </div>
         <div className="space-y-1">
           {result.fan.stations.map((s) => {
@@ -612,7 +612,7 @@ function AeroDetailCard({
                     }`}
                     style={{ width: `${pct}%` }}
                   />
-                  <div className="absolute bottom-0 top-0 w-0.5 bg-red-600/80" style={{ left: '69.4%' }} />
+                  <div className="absolute bottom-0 top-0 w-0.5 bg-red-600/80" style={{ left: `${Math.min(96, (s.stallAngleDeg / 18) * 100).toFixed(1)}%` }} />
                 </div>
                 <span
                   className={`w-9 text-right font-semibold ${
@@ -631,7 +631,7 @@ function AeroDetailCard({
           <span>
             RSI: <strong>BPF {Math.round(result.bladePassingFreqHz)}Hz</strong> · GCD={result.rsiGcd} (+{result.rsiPenaltyDbA.toFixed(1)}dBA)
           </span>
-          <span>Hub Shadow: <strong>{result.hubShadowPct.toFixed(0)}%</strong></span>
+          <span>Λ_tip: <strong>{result.fan.tipSweepDeg.toFixed(0)}°</strong> · σ={result.fan.midSolidity.toFixed(2)}</span>
         </div>
       </div>
     </div>
@@ -781,7 +781,7 @@ export default function AnalysisPanel({
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
-              Paparan Telemetri Layar Lebar v4.1 (Panel Kiri Aktif — Laras Slider Secara Langsung)
+              Paparan Telemetri Layar Lebar v4.2 (Panel Kiri Aktif — Laras Slider Secara Langsung)
             </p>
             <h2 className="text-sm font-bold text-slate-900">
               {result.configCode}{' '}
@@ -884,7 +884,7 @@ export default function AnalysisPanel({
       <div className="rounded-xl bg-slate-900 p-3 text-white shadow-sm">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Telemetri Langsung · v4.1
+            Telemetri Langsung · v4.2
           </span>
           <button
             onClick={onToggleWidescreen}

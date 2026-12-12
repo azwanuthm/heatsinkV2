@@ -45,7 +45,7 @@ export interface SlimCoolerParams {
   baseThicknessMm: number;   // 2.0 - 15.0 mm
   finCount: number;          // 8 - 90 unit
   finThicknessMm: number;    // 0.4 - 4.0 mm
-  cableSlot: boolean;        // Alur kabel PWM (paparan 3D sahaja; dikecualikan dari .STEP CFD)
+  cableSlot: boolean;        // Alur kabel PWM (memotong 7mm pada sirip sisi +X)
 
   // 2. Geometri Kipas & Aerodinamik
   designRpm: number;         // RPM Reka Bentuk Bilah (untuk Auto-Twist sahaja)
@@ -92,6 +92,9 @@ export interface StationResult {
   phiDeg: number;
   alphaDeg: number;
   twistDeg: number;
+  sweepDeg: number;
+  stallAngleDeg: number;
+  solidity: number;
   cl: number;
   cd: number;
   isStalled: boolean;
@@ -132,6 +135,9 @@ export interface FanPerformance {
   maxStaticPressurePa: number;
   shutoffPressurePa: number;
   shaftPowerW: number;
+  midSolidity: number;
+  tipSweepDeg: number;
+  maxAbsSweepDeg: number;
   minAlphaDeg: number;
   maxAlphaDeg: number;
   hasStallRisk: boolean;
@@ -164,8 +170,9 @@ export interface CoupledThermalResult {
   airflowReachUtilPct: number;
   opStalled: boolean;
   isFreeDeliveryZone: boolean;
+  hasExtremeSweep: boolean;
 
-  // Kuasa Elektrik (12V DC) & Akustik (termasuk pembetulan RSI GCD & tipClearance)
+  // Kuasa Elektrik (12V DC) & Akustik (termasuk RSI GCD + Pembatalan Fasa Sweep)
   shaftPowerOpW: number;
   electricalPowerW: number;
   current12VA: number;
@@ -186,17 +193,17 @@ export interface CoupledThermalResult {
   reynoldsNumber: number;
   flowRegime: 'Laminar' | 'Peralihan' | 'Gelora';
   convectionHLocal: number;
-  convectionHEff: number;         // h_channel berkesan (Teertstra + reach decay)
-  convectionHImpingement: number; // h_impingement anulus lantai poket (Martin + hub shadow)
-  impingementHeatSharePct: number;// % sumbangan UA_imp terhadap UA_tot
-  hubShadowPct: number;           // % luas poket ditutup hab motor
+  convectionHEff: number;
+  convectionHImpingement: number;
+  impingementHeatSharePct: number;
+  hubShadowPct: number;
   finEfficiencyPct: number;
-  airTempRiseC: number;           // Delta T_air campuran pukal (Q_fan)
-  airOutletTempC: number;         // T_out campuran pukal (Q_fan)
-  airChannelTempRiseC: number;    // Delta T_air celah sirip (Q_channel)
-  airChannelOutletTempC: number;  // T_out celah sirip (Q_channel)
+  airTempRiseC: number;
+  airOutletTempC: number;
+  airChannelTempRiseC: number;
+  airChannelOutletTempC: number;
   breakdown: ThermalBreakdown;
-  thermalResistance: number;      // R_hs = R_convCal + R_base1D + R_spread
+  thermalResistance: number;
   timResistance: number;
   junctionTempC: number;
   baseCenterTempC: number;
@@ -208,7 +215,7 @@ export interface CoupledThermalResult {
   globalBadgeText: string;
   thermalStatus: 'optimum' | 'warning' | 'critical';
   thermalMessage: string;
-  aeroStatus: 'stable' | 'stall-risk' | 'free-delivery';
+  aeroStatus: 'stable' | 'stall-risk' | 'free-delivery' | 'extreme-sweep';
   aeroMessage: string;
   narrativeText: string;
   dfmMethod: string;

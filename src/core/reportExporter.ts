@@ -151,7 +151,7 @@ function buildSchematicSvg(params: SlimCoolerParams, result: CoupledThermalResul
 }
 
 /**
- * Laporan Perbandingan .HTML 1-Klik Luar Talian v4.1 (Struktur Dua Zon, 0 CDN, 0 LaTeX mentah)
+ * Laporan Perbandingan .HTML 1-Klik Luar Talian v4.2 (Struktur Dua Zon, 0 CDN, 0 LaTeX mentah)
  */
 export function exportOfflineHTMLReport(
   params: SlimCoolerParams,
@@ -212,7 +212,7 @@ export function exportOfflineHTMLReport(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Laporan Kejuruteraan v4.1 - ${esc(result.configCode)}</title>
+<title>Laporan Kejuruteraan v4.2 - ${esc(result.configCode)}</title>
 <style>
   *{box-sizing:border-box}
   body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;background:#f1f5f9;color:#0f172a;line-height:1.45}
@@ -258,7 +258,7 @@ export function exportOfflineHTMLReport(
   <!-- ZON A: TERAS PERBANDINGAN -->
   <div class="header">
     <div>
-      <span class="tag">LAPORAN ANALISIS TERMAL-BENDALIR · v4.1</span>
+      <span class="tag">LAPORAN ANALISIS TERMAL-BENDALIR · v4.2</span>
       <h1 style="margin:6px 0 4px;font-size:20px">Heatsink Profil Slim &amp; Kipas Embedded</h1>
       <div style="font-size:12px;color:#475569">
         Kod Konfigurasi: <strong>${esc(result.configCode)}</strong> · Dijana pada ${esc(nowStr)}
@@ -384,7 +384,7 @@ export function exportOfflineHTMLReport(
 T_out_channel(Q_ch)=${result.airChannelOutletTempC.toFixed(2)}C (+${result.airChannelTempRiseC.toFixed(2)}K) | T_out_mixed(Q_fan)=${result.airOutletTempC.toFixed(2)}C (+${result.airTempRiseC.toFixed(2)}K)
 h_channel=${result.convectionHEff.toFixed(1)} W/m2K | h_impingement=${result.convectionHImpingement.toFixed(1)} W/m2K (UA_imp=${result.impingementHeatSharePct.toFixed(1)}%, HubShadow=${result.hubShadowPct.toFixed(1)}%)
 Q_fan=${result.opFlowCFM.toFixed(2)}CFM (${result.opFlowM3s.toFixed(5)} m3/s) | Q_channel=${result.opChannelFlowCFM.toFixed(2)}CFM | Bypass=${result.bypassFractionPct.toFixed(1)}% | dP_op=${result.opStaticPressurePa.toFixed(2)}Pa
-Rotating_Region_Dia=${result.fan.rotatingRegionDiaMm.toFixed(2)}mm | U_tip=${result.fan.tipSpeedMs.toFixed(2)}m/s | BPF=${result.bladePassingFreqHz.toFixed(1)}Hz | GCD(B,N)=${result.rsiGcd} (+${result.rsiPenaltyDbA.toFixed(2)}dBA)
+Rotating_Region_Dia=${result.fan.rotatingRegionDiaMm.toFixed(2)}mm | U_tip=${result.fan.tipSpeedMs.toFixed(2)}m/s | Lambda_tip=${result.fan.tipSweepDeg.toFixed(1)}deg | Solidity_mid=${result.fan.midSolidity.toFixed(2)} | BPF=${result.bladePassingFreqHz.toFixed(1)}Hz | GCD(B,N)=${result.rsiGcd} (+${result.rsiPenaltyDbA.toFixed(2)}dBA)
 P_shaft=${result.shaftPowerOpW.toFixed(3)}W | P_elec12V=${result.electricalPowerW.toFixed(3)}W (${result.current12VA.toFixed(3)}A) | Noise=~${result.noiseDbA.toFixed(1)}dBA</div>
   </div>
 
@@ -398,13 +398,14 @@ P_shaft=${result.shaftPowerOpW.toFixed(3)}W | P_elec12V=${result.electricalPower
   </details>
 
   <details>
-    <summary>2. Spesifikasi Persamaan Matematik v4.1 &amp; Pemalar Fizik</summary>
+    <summary>2. Spesifikasi Persamaan Matematik v4.2 &amp; Pemalar Fizik</summary>
     <ul style="font-size:12px;color:#334155;margin-top:8px">
       <li><strong>Sifat Udara (25–30°C):</strong> ρ = 1.184 kg/m³, μ = 1.85×10<sup>-5</sup> Pa·s, c<sub>p</sub> = 1007 J/(kg·K), k<sub>udara</sub> = 0.0263 W/(m·K), Pr = 0.71.</li>
       <li><strong>Aerodinamik Kipas (BEM + Pemulihan Emparan Tanpa Double-Hump):</strong> dT = B·(dL·cos φ − dD·sin φ)·η<sub>tip</sub> ditambah pampasan pam emparan elemen terpegun pada zon aliran rendah serta komponen jejari Gaussian σ = 0.25 supaya tekanan shutoff kekal monotonik di atas pelana stall.</li>
       <li><strong>Perolakan Dua-Zon (h<sub>channel</sub> + h<sub>impingement</sub>):</strong> Zon 1 mengira hentaman anulus lantai poket (Martin-inspired, diskalakan oleh faktor teduhan hab 1 − 0.55·(r<sub>hub</sub>/r<sub>tip</sub>)²); Zon 2 menggunakan korelasi Teertstra + capaian aliran luar. Kedua-duanya diganding ke dalam ε-NTU: UA<sub>tot</sub> = h<sub>imp</sub>A<sub>annulus</sub> + h<sub>ch</sub>A<sub>ch,eff</sub>.</li>
       <li><strong>Dwi-Suhu Udara Keluar:</strong> T<sub>out,ch</sub> = T<sub>amb</sub> + Q<sub>TDP</sub>/(ṁ<sub>ch</sub>c<sub>p</sub>) ialah suhu udara keluar terus di celah sirip; T<sub>out,mixed</sub> = T<sub>amb</sub> + Q<sub>TDP</sub>/(ṁ<sub>fan</sub>c<sub>p</sub>) ialah suhu campuran pukal selepas bercampur dengan aliran pintas (bypass).</li>
       <li><strong>Rintangan Penyebaran (Lee-Song-Au):</strong> R<sub>spread</sub> = ψ<sub>avg</sub>(ε, τ, Bi) / (√π · k<sub>logam</sub> · r<sub>die</sub>) menggunakan Bi berwajaran keseluruhan tapak supaya tidak melebih-lebihkan penyejukan di bawah zon genangan hab motor.</li>
+      <li><strong>Fizik 3D Sweep &amp; Kekisi Bilah (v4.2):</strong> Angkatan normal diskalakan dengan cos(Λ) pada sudut sapuan tempatan Λ(r)=atan(d(sweep)/dr), anjakan stall peka arah (+Fwd menunda stall, -Bwd mempercepat stall), gangguan kekisi Weinig apabila solidity σ&gt;0.85, serta pembatalan fasa hingar RSI oleh sweep.</li>
       <li><strong>Akustik RSI:</strong> Menambah penalti tonal berasaskan jarak kelegaan hujung bilah (tipClearance) dan kesegerakan fasa GCD(B, N<sub>fin</sub>) pada frekuensi BPF = (RPM/60)·B.</li>
     </ul>
   </details>

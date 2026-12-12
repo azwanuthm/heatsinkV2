@@ -1,27 +1,18 @@
-# Studio CAD Heatsink Slim & Kipas Embedded (v4)
+# Studio CAD Heatsink Slim & Kipas Embedded (v4.1)
 
 Aplikasi web Studio CAD 3D dan makmal analisis termal-bendalir bersepadu untuk mereka bentuk **heatsink profil slim dengan kipas paksi terbenam (*embedded fan*)** — dibangunkan khusus untuk pengajaran & pembelajaran (P&P) serta pengesahan simulasi **SolidWorks Flow Simulation (SWFS)**.
 
-## Pembaharuan Utama v4
-- **Aliran UX 4-Tab Teratur (Sifar Melimpah):** `1. Heatsink` → `2. Kipas` → `3. Haba & Operasi` → `4. Uji & Banding` (`Kunci (A)` + 4 Senario Paradoks SWFS + Cabaran Mini P&P).
-- **4 Bahan Logam Industri Sebenar:** `Al-6063-T5 (Extruded)`, `Al-1050 (Skived/Forged)`, `Al-ADC12 (Die-Cast)`, dan `Kuprum C11000`.
-- **Enjin Fizik Tertentukur Setara SWFS:**
-  - Lengkung P-Q Hibrid (**BEM 7-stesen + Pemulihan Tekanan Emparan *Shutoff***) yang mematuhi Hukum Afiniti ($Q \propto N, \Delta P \propto N^2, P \propto N^3$).
-  - Pengasingan **RPM Reka Bentuk Bilah** vs **RPM Operasi** supaya bentuk bilah fizikal kekal semasa menguji kelajuan kipas.
-  - **Model Aliran Pintas Atas (*Open-Top Bypass*)** & pembezaan laluan keluar *Square Pocket* vs *Radial*.
-  - **Rintangan Penyebaran Analitikal Lee-Song-Au** (peka saiz die cip & ketebalan tapak) + **Korelasi Teertstra** + kaedah tepat **ε-NTU**.
-- **Visualisasi 3D Kontekstual:** Togol **Peta Haba 3D** (taburan suhu pusat cip ke hujung sirip), **Zon Rotating Region** (pratinjau domain CFD), **Keratan Rentas**, **Mod Meletup**, dan **Aliran Udara**.
-- **Mod `⤢ Besarkan` (Layar Lebar):** Paparan graf telemetri layar lebar sambil mengekalkan panel kawalan 4-tab kiri hidup.
-- **Eksport CAD Web Worker & Laporan Luar Talian:** `.STEP Multi-Body`, `.STEP CFD (4-Jasad termasuk Rotating_Region)`, `.STL` Heatsink/Rotor, `.CSV` Jadual P-Q, dan **Laporan Perbandingan `.HTML` 1-Klik Luar Talian (Dua Zon)** sedia cetak PDF A4.
-- **Sedia Google Sites:** Dilengkapi `vercel.json` dengan pengepala `frame-ancestors *`.
+## Pembaharuan Utama v4.1
+- **Lengkung P-Q Monotonik Tanpa *Double-Hump*:** Pemulihan pam emparan elemen terpegun + lebar Gaussian $\sigma = 0.25$ menghapuskan puncak *surge* palsu melebihi tekanan *shutoff*.
+- **Model Perolakan Dua-Zon ($h_{channel}$ + $h_{impingement}$):** Memisahkan perolakan saluran sirip (Teertstra + capaian aliran) daripada hentaman jet anulus lantai poket (Martin + faktor teduhan hab motor), diganding ke dalam $\varepsilon$-NTU sambil mengekalkan $Bi$ berwajaran tapak pada Lee-Song-Au.
+- **Dwi-Suhu Udara Keluar:** Memaparkan kedua-dua $T_{out,ch}$ (celah sirip, $Q_{ch}$) dan $T_{out,mixed}$ (campuran pukal, $Q_{fan}$) supaya sepadan dengan lokasi prob *Surface Goal* SWFS.
+- **Akustik Interaksi Rotor-Stator (RSI):** Mengira frekuensi laluan bilah (BPF), kesegerakan fasa $\text{GCD}(B, N_{fin})$, dan penalti kelegaan hujung (`tipClearanceMm`).
+- **Pengasingan Bersih *Auto-Twist* & Amaran *Free-Delivery*:** Menjaga geometri bilah fizikal tetap semasa ujian rintangan, dengan pratetap Radial Slim ($N=58$, $\text{GCD}=1$) ditentukur pada $\alpha > 0^\circ$.
+- **Penyeragaman Label Bahan & DFM:** Nama aloi neutral (`Aluminium 6063-T5`, `Aluminium 1050`, `Aluminium ADC12`, `Kuprum Elektrolitik C11000`) berasingan sepenuhnya daripada kaedah pengilangan DFM dinamik.
 
 ## Cara Menjalankan
 ```bash
 npm install
 npm run dev
-```
-
-## Bina Versi Produksi
-```bash
 npm run build
 ```

@@ -158,7 +158,6 @@ function PqChartSvg({
         <line x1={pL} y1={pT} x2={pL} y2={pT + ph} stroke="#94a3b8" strokeWidth="1" />
         <line x1={pL} y1={pT + ph} x2={W - pR} y2={pT + ph} stroke="#94a3b8" strokeWidth="1" />
 
-        {/* Tindanan Rujukan Kunci (A) */}
         {refA && (
           <>
             <path d={refFanPath} fill="none" stroke="#9333ea" strokeWidth="1.6" strokeDasharray="5 3" opacity="0.7" />
@@ -177,7 +176,6 @@ function PqChartSvg({
         <path d={fanPath} fill="none" stroke="#2563eb" strokeWidth="2.2" />
         <path d={sysPath} fill="none" stroke="#f59e0b" strokeWidth="1.8" strokeDasharray="4 2" />
 
-        {/* Crosshair Interaktif */}
         {hoverPt && (
           <>
             <line
@@ -193,7 +191,6 @@ function PqChartSvg({
           </>
         )}
 
-        {/* Titik Operasi Sebenar */}
         <circle
           cx={toX(result.opFlowCFM)}
           cy={toY(result.opStaticPressurePa)}
@@ -219,10 +216,10 @@ function PqChartSvg({
 
       <div className="mt-1 flex flex-wrap items-center justify-center gap-3 text-[9.5px] text-slate-600">
         <span className="flex items-center gap-1">
-          <span className="inline-block h-0.5 w-3 bg-blue-600" /> Kipas (B)
+          <span className="inline-block h-0.5 w-3 bg-blue-600" /> Kipas (Shutoff {result.fan.shutoffPressurePa.toFixed(0)} Pa)
         </span>
         <span className="flex items-center gap-1">
-          <span className="inline-block h-0.5 w-3 border-t-2 border-dashed border-amber-500" /> Rintangan Sirip
+          <span className="inline-block h-0.5 w-3 border-t-2 border-dashed border-amber-500" /> Sirip
         </span>
         {refA && (
           <span className="flex items-center gap-1 text-purple-700 font-semibold">
@@ -298,7 +295,6 @@ function FinSweepChartSvg({
         <line x1={pL} y1={pT} x2={pL} y2={pT + ph} stroke="#94a3b8" strokeWidth="1" />
         <line x1={pL} y1={pT + ph} x2={W - pR} y2={pT + ph} stroke="#94a3b8" strokeWidth="1" />
 
-        {/* Garis Had Tj,max */}
         <line
           x1={pL}
           y1={toYT(params.tMaxJunctionC)}
@@ -426,7 +422,7 @@ function RpmSweepChartSvg({
 }
 
 /**
- * Pecahan Rintangan Terma (R_TIM, R_spread, R_base, R_conv+cal)
+ * Pecahan Rintangan Terma + Ringkasan Perolakan Dua-Zon (h_channel vs h_impingement)
  */
 function ThermalBreakdownCard({ result }: { result: CoupledThermalResult }) {
   const bd = result.breakdown;
@@ -445,7 +441,7 @@ function ThermalBreakdownCard({ result }: { result: CoupledThermalResult }) {
         <div style={{ width: `${pct(bd.rTim)}%` }} className="bg-slate-500" title="R_TIM" />
         <div style={{ width: `${pct(bd.rSpread)}%` }} className="bg-red-500" title="R_spread (Lee-Song-Au)" />
         <div style={{ width: `${pct(bd.rBase1D)}%` }} className="bg-amber-400" title="R_base (1D)" />
-        <div style={{ width: `${pct(bd.rConvCal)}%` }} className="bg-blue-600" title="R_conv+cal (ε-NTU)" />
+        <div style={{ width: `${pct(bd.rConvCal)}%` }} className="bg-blue-600" title="R_conv+cal (Dua-Zon ε-NTU)" />
       </div>
 
       <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] text-slate-600">
@@ -474,12 +470,28 @@ function ThermalBreakdownCard({ result }: { result: CoupledThermalResult }) {
           <span className="font-semibold text-slate-900">{bd.rBase1D.toFixed(3)}</span>
         </div>
       </div>
+
+      {/* Ringkasan Model Perolakan Dua-Zon */}
+      <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-slate-200/70 pt-2 text-[9.5px]">
+        <div className="rounded-lg bg-white px-2 py-1 border border-slate-100">
+          <div className="text-slate-400">h_channel (Sirip)</div>
+          <div className="font-bold text-slate-800">
+            {result.convectionHEff.toFixed(0)} W/m²K · η {result.finEfficiencyPct.toFixed(0)}%
+          </div>
+        </div>
+        <div className="rounded-lg bg-white px-2 py-1 border border-slate-100">
+          <div className="text-slate-400">h_imp (Poket Anulus)</div>
+          <div className="font-bold text-blue-700">
+            {result.convectionHImpingement.toFixed(0)} W/m²K ({result.impingementHeatSharePct.toFixed(1)}% UA)
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
 
 /**
- * Panel Aerodinamik: Keratan Aerofoil 2D + Segi Tiga Halaju + Taburan Alpha Sepanjang Span
+ * Panel Aerodinamik: Keratan Aerofoil 2D + Segi Tiga Halaju + Taburan Alpha + Info RSI
  */
 function AeroDetailCard({
   params,
@@ -543,8 +555,16 @@ function AeroDetailCard({
           <span>Camber: {camberAtSt.toFixed(1)}%</span>
           <span>Tebal: {thickAtSt.toFixed(1)}%</span>
           <span>CL: {station.cl.toFixed(2)}</span>
-          <span className={station.isStalled ? 'font-bold text-red-600' : 'text-emerald-600 font-semibold'}>
-            {station.isStalled ? 'STALL' : 'Stabil'}
+          <span
+            className={
+              station.isStalled
+                ? 'font-bold text-red-600'
+                : station.alphaDeg < 0
+                ? 'font-bold text-amber-600'
+                : 'text-emerald-600 font-semibold'
+            }
+          >
+            {station.isStalled ? 'STALL' : station.alphaDeg < 0 ? 'Free-Deliv.' : 'Stabil'}
           </span>
         </div>
       </div>
@@ -572,7 +592,6 @@ function AeroDetailCard({
         </svg>
       </div>
 
-      {/* Taburan Sudut Serangan (α) sepanjang 7 stesen dengan garis had stall 12.5° */}
       <div className="rounded-xl border border-slate-100 bg-slate-50/75 p-2.5">
         <div className="mb-1 flex items-center justify-between text-[10px]">
           <span className="font-bold text-slate-800">Taburan Sudut Serangan (α) Sepanjang Span</span>
@@ -588,18 +607,31 @@ function AeroDetailCard({
                 </span>
                 <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
                   <div
-                    className={`h-full rounded-full ${s.isStalled ? 'bg-red-500' : 'bg-blue-600'}`}
+                    className={`h-full rounded-full ${
+                      s.isStalled ? 'bg-red-500' : s.alphaDeg < 0 ? 'bg-amber-400' : 'bg-blue-600'
+                    }`}
                     style={{ width: `${pct}%` }}
                   />
-                  {/* Garis had stall 12.5/18 = 69.4% */}
                   <div className="absolute bottom-0 top-0 w-0.5 bg-red-600/80" style={{ left: '69.4%' }} />
                 </div>
-                <span className={`w-9 text-right font-semibold ${s.isStalled ? 'text-red-600' : 'text-slate-700'}`}>
+                <span
+                  className={`w-9 text-right font-semibold ${
+                    s.isStalled ? 'text-red-600' : s.alphaDeg < 0 ? 'text-amber-600' : 'text-slate-700'
+                  }`}
+                >
                   {s.alphaDeg.toFixed(1)}°
                 </span>
               </div>
             );
           })}
+        </div>
+
+        {/* Ringkasan Akustik RSI & Teduhan Hab */}
+        <div className="mt-2 flex items-center justify-between border-t border-slate-200/70 pt-1.5 text-[9.5px] text-slate-600">
+          <span>
+            RSI: <strong>BPF {Math.round(result.bladePassingFreqHz)}Hz</strong> · GCD={result.rsiGcd} (+{result.rsiPenaltyDbA.toFixed(1)}dBA)
+          </span>
+          <span>Hub Shadow: <strong>{result.hubShadowPct.toFixed(0)}%</strong></span>
         </div>
       </div>
     </div>
@@ -743,16 +775,13 @@ export default function AnalysisPanel({
   const refR = refA?.result;
   const isHeaderOverload = result.current12VA > 1.0;
 
-  // =========================================================================
-  // MOD LAYAR LEBAR (⤢ Besarkan) — Panel Kiri 4-Tab Kekal Hidup di Sebelah!
-  // =========================================================================
   if (isWidescreen) {
     return (
       <section className="pointer-events-auto fixed bottom-4 left-[360px] right-4 top-4 z-40 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white/97 shadow-2xl backdrop-blur-md">
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
-              Paparan Telemetri Layar Lebar (Panel Kiri Aktif — Laras Slider Secara Langsung)
+              Paparan Telemetri Layar Lebar v4.1 (Panel Kiri Aktif — Laras Slider Secara Langsung)
             </p>
             <h2 className="text-sm font-bold text-slate-900">
               {result.configCode}{' '}
@@ -773,7 +802,6 @@ export default function AnalysisPanel({
         </div>
 
         <div className="cad-scroll flex-1 space-y-4 overflow-y-auto p-5">
-          {/* Bar KPI Gelap Layar Lebar */}
           <div className="grid grid-cols-4 gap-3 rounded-2xl bg-slate-900 p-3.5 text-white">
             <div>
               <div className="text-[10px] text-slate-400">Suhu Simpang (Tj)</div>
@@ -792,7 +820,7 @@ export default function AnalysisPanel({
                 <DeltaPill curr={result.junctionTempC} refVal={refR?.junctionTempC} unit="°C" lowerIsBetter />
               </div>
               <div className="text-[10px] text-slate-400">
-                R_hs {result.thermalResistance.toFixed(3)} °C/W · Tout {result.airOutletTempC.toFixed(1)}°C
+                R_hs {result.thermalResistance.toFixed(3)} · Tout Celah {result.airChannelOutletTempC.toFixed(1)}° / Pukal {result.airOutletTempC.toFixed(1)}°
               </div>
             </div>
 
@@ -808,7 +836,7 @@ export default function AnalysisPanel({
             </div>
 
             <div>
-              <div className="text-[10px] text-slate-400">Kuasa 12V &amp; Akustik</div>
+              <div className="text-[10px] text-slate-400">Kuasa 12V &amp; Akustik RSI</div>
               <div className="flex items-baseline text-lg font-bold">
                 <span className={isHeaderOverload ? 'text-red-400' : 'text-white'}>
                   {result.electricalPowerW.toFixed(2)} W
@@ -816,18 +844,18 @@ export default function AnalysisPanel({
                 <DeltaPill curr={result.noiseDbA} refVal={refR?.noiseDbA} unit="dB" lowerIsBetter />
               </div>
               <div className="text-[10px] text-slate-400">
-                {result.current12VA.toFixed(2)} A @ 12V · ~{result.noiseDbA.toFixed(0)} dBA ({result.noiseLabel})
+                {result.current12VA.toFixed(2)}A · ~{result.noiseDbA.toFixed(0)} dBA (GCD={result.rsiGcd}, BPF {Math.round(result.bladePassingFreqHz)}Hz)
               </div>
             </div>
 
             <div>
-              <div className="text-[10px] text-slate-400">Aliran &amp; Jisim</div>
+              <div className="text-[10px] text-slate-400">Dua-Zon &amp; Jisim</div>
               <div className="flex items-baseline text-lg font-bold">
                 <span>{result.massGrams.toFixed(0)} g</span>
                 <DeltaPill curr={result.massGrams} refVal={refR?.massGrams} unit="g" lowerIsBetter decimals={0} />
               </div>
               <div className="text-[10px] text-slate-400">
-                Vch {result.opChannelVelocityMs.toFixed(1)} m/s ({result.flowRegime}) · {result.surfaceAreaCm2.toFixed(0)} cm²
+                h_ch {result.convectionHEff.toFixed(0)} / h_imp {result.convectionHImpingement.toFixed(0)} W/m²K ({result.impingementHeatSharePct.toFixed(1)}% UA)
               </div>
             </div>
           </div>
@@ -836,7 +864,6 @@ export default function AnalysisPanel({
             <strong>Naratif Sebab-Akibat:</strong> {result.narrativeText}
           </div>
 
-          {/* Grid Graf 2×2 Layar Lebar */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <PqChartSvg result={result} refA={refA} heightClass="h-44" />
             <FinSweepChartSvg params={params} result={result} refA={refA} heightClass="h-44" />
@@ -851,16 +878,13 @@ export default function AnalysisPanel({
     );
   }
 
-  // =========================================================================
-  // MOD PANEL TERAPUNG KANAN PIAWAI (Pemetaan 1-ke-1 dengan Tab Kiri)
-  // =========================================================================
   return (
     <aside className="pointer-events-auto flex max-h-[calc(100vh-2rem)] w-[320px] flex-col gap-2.5 overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/92 p-3 shadow-lg backdrop-blur-md cad-scroll">
-      {/* Kad Metrik Gelap (bg-slate-900) + Pintasan Klik + Butang Besarkan */}
+      {/* Kad Metrik Gelap (bg-slate-900) */}
       <div className="rounded-xl bg-slate-900 p-3 text-white shadow-sm">
         <div className="mb-2 flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Telemetri Langsung
+            Telemetri Langsung · v4.1
           </span>
           <button
             onClick={onToggleWidescreen}
@@ -923,7 +947,7 @@ export default function AnalysisPanel({
                 <Zap className="h-2.5 w-2.5 text-amber-400" /> 12V
               </span>
               <span className="flex items-center gap-0.5">
-                <Volume2 className="h-2.5 w-2.5 text-slate-400" /> dBA
+                <Volume2 className="h-2.5 w-2.5 text-slate-400" /> RSI
               </span>
             </div>
             <div className="mt-0.5 text-xs font-bold">
@@ -932,7 +956,7 @@ export default function AnalysisPanel({
               </span>
             </div>
             <div className="text-[9px] text-slate-400">
-              ~{result.noiseDbA.toFixed(0)} dBA · {result.noiseLabel}
+              ~{result.noiseDbA.toFixed(0)} dBA · GCD={result.rsiGcd}
             </div>
           </button>
 
@@ -940,9 +964,9 @@ export default function AnalysisPanel({
             onClick={() => onSelectTab('thermal')}
             className="rounded-lg bg-slate-800/85 p-2 text-left transition hover:bg-slate-800"
           >
-            <div className="text-[9.5px] text-slate-400">Udara Keluar &amp; Re</div>
+            <div className="text-[9.5px] text-slate-400">Tout Celah / Pukal</div>
             <div className="mt-0.5 text-xs font-bold text-white">
-              Tout {result.airOutletTempC.toFixed(1)}°C
+              {result.airChannelOutletTempC.toFixed(1)}° / {result.airOutletTempC.toFixed(1)}°C
             </div>
             <div className="text-[9px] text-slate-400">
               Vch {result.opChannelVelocityMs.toFixed(1)} m/s · {result.flowRegime}

@@ -68,7 +68,7 @@ export function exportGroupToSTL(
 }
 
 /**
- * Eksport Jadual Lengkung P-Q & Ringkasan Parameter dalam format .CSV (Excel / SWFS Fan Curve)
+ * Eksport Jadual Lengkung P-Q & Ringkasan Parameter v4.1 dalam format .CSV
  */
 export function exportAnalysisCSV(
   params: SlimCoolerParams,
@@ -76,12 +76,13 @@ export function exportAnalysisCSV(
 ): void {
   const mat = MATERIALS[params.materialId];
   const lines: string[] = [
-    '# Studio CAD Heatsink Slim & Kipas Embedded (v4) - Data Perbandingan SWFS',
+    '# Studio CAD Heatsink Slim & Kipas Embedded (v4.1) - Data Perbandingan SWFS',
     `# Kod Konfigurasi,${result.configCode}`,
-    `# Bahan,${mat.name},k=${mat.kThermal} W/mK,rho=${mat.density} kg/m3`,
+    `# Bahan,${mat.name},DFM=${result.dfmMethod},k=${mat.kThermal} W/mK,rho=${mat.density} kg/m3`,
     `# Dimensi (mm),W=${params.baseWidthMm},L=${params.baseLengthMm},H=${params.totalHeightMm},tb=${params.baseThicknessMm},N=${params.finCount},t=${params.finThicknessMm}`,
     `# Kipas,RPM_Op=${params.rpm},RPM_Reka=${params.designRpm},Bilah=${params.bladeCount},D_Fan=${result.fan.fanDiameterMm.toFixed(1)}mm,D_Poket=${result.fan.pocketDiameterMm.toFixed(1)}mm,D_RotReg=${result.fan.rotatingRegionDiaMm.toFixed(1)}mm`,
-    `# Termal,TDP=${params.tdpWatts}W,Die=${params.dieSizeMm}x${params.dieSizeMm}mm,R_TIM=${params.timResistance} C/W,Tj=${result.junctionTempC.toFixed(2)} C,Tout=${result.airOutletTempC.toFixed(2)} C,R_hs=${result.thermalResistance.toFixed(3)} C/W`,
+    `# Perolakan_Dua_Zon,h_channel=${result.convectionHEff.toFixed(1)} W/m2K,h_impingement=${result.convectionHImpingement.toFixed(1)} W/m2K,UA_imp_share=${result.impingementHeatSharePct.toFixed(1)}%,Hub_Shadow=${result.hubShadowPct.toFixed(1)}%`,
+    `# Termal_dan_Akustik,TDP=${params.tdpWatts}W,Die=${params.dieSizeMm}x${params.dieSizeMm}mm,R_TIM=${params.timResistance} C/W,Tj=${result.junctionTempC.toFixed(2)} C,Tout_Mixed=${result.airOutletTempC.toFixed(2)} C,Tout_Channel=${result.airChannelOutletTempC.toFixed(2)} C,dBA=${result.noiseDbA.toFixed(1)},BPF=${result.bladePassingFreqHz.toFixed(0)}Hz,GCD=${result.rsiGcd}`,
     '',
     'Aliran_CFM,Aliran_m3s,Tekanan_Kipas_Pa,Rintangan_Sirip_Pa,Aliran_Pintas_Pct',
   ];

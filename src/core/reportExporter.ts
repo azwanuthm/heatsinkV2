@@ -122,7 +122,6 @@ function buildSchematicSvg(params: SlimCoolerParams, result: CoupledThermalResul
       ? `<circle cx="${cx}" cy="${cy}" r="${(bw / 2).toFixed(1)}" fill="#e2e8f0" stroke="#475569" stroke-width="1.4"/>`
       : `<rect x="${(cx - bw / 2).toFixed(1)}" y="${(cy - bl / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${bl.toFixed(1)}" fill="#e2e8f0" stroke="#475569" stroke-width="1.4" rx="2"/>`;
 
-  // Side view on right
   const sx = 248;
   const syBase = 138;
   const sW = 108;
@@ -152,7 +151,7 @@ function buildSchematicSvg(params: SlimCoolerParams, result: CoupledThermalResul
 }
 
 /**
- * Laporan Perbandingan .HTML 1-Klik Luar Talian (Struktur Dua Zon, 0 CDN, 0 LaTeX mentah)
+ * Laporan Perbandingan .HTML 1-Klik Luar Talian v4.1 (Struktur Dua Zon, 0 CDN, 0 LaTeX mentah)
  */
 export function exportOfflineHTMLReport(
   params: SlimCoolerParams,
@@ -179,8 +178,8 @@ export function exportOfflineHTMLReport(
 
   const stationRows = result.fan.stations
     .map((s) => {
-      const barW = Math.min(100, Math.max(4, (s.alphaDeg / 16) * 100));
-      const barCol = s.isStalled ? '#dc2626' : '#2563eb';
+      const barW = Math.min(100, Math.max(4, (Math.max(0, s.alphaDeg) / 16) * 100));
+      const barCol = s.isStalled ? '#dc2626' : s.alphaDeg < 0 ? '#d97706' : '#2563eb';
       return `<tr>
         <td>${esc(s.label)}</td>
         <td>${s.rMm.toFixed(1)}</td>
@@ -190,14 +189,20 @@ export function exportOfflineHTMLReport(
         <td>${s.twistDeg.toFixed(1)}°</td>
         <td>
           <div style="display:flex;align-items:center;gap:6px">
-            <span style="min-width:34px">${s.alphaDeg.toFixed(1)}°</span>
+            <span style="min-width:36px">${s.alphaDeg.toFixed(1)}°</span>
             <div style="flex:1;height:6px;background:#e2e8f0;border-radius:4px;overflow:hidden">
               <div style="width:${barW.toFixed(0)}%;height:100%;background:${barCol}"></div>
             </div>
           </div>
         </td>
         <td>${s.cl.toFixed(2)}</td>
-        <td>${s.isStalled ? '<strong style="color:#dc2626">Stall</strong>' : '<span style="color:#059669">Stabil</span>'}</td>
+        <td>${
+          s.isStalled
+            ? '<strong style="color:#dc2626">Stall</strong>'
+            : s.alphaDeg < 0
+            ? '<strong style="color:#d97706">Free-Deliv.</strong>'
+            : '<span style="color:#059669">Stabil</span>'
+        }</td>
       </tr>`;
     })
     .join('');
@@ -207,7 +212,7 @@ export function exportOfflineHTMLReport(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>Laporan Kejuruteraan - ${esc(result.configCode)}</title>
+<title>Laporan Kejuruteraan v4.1 - ${esc(result.configCode)}</title>
 <style>
   *{box-sizing:border-box}
   body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:24px;background:#f1f5f9;color:#0f172a;line-height:1.45}
@@ -221,8 +226,8 @@ export function exportOfflineHTMLReport(
   .kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}
   .kpi{background:#0f172a;color:#f8fafc;border-radius:12px;padding:12px 14px}
   .kpi .lbl{font-size:10.5px;color:#94a3b8;text-transform:uppercase;letter-spacing:.03em}
-  .kpi .val{font-size:20px;font-weight:700;margin:3px 0}
-  .kpi .sub{font-size:11px;color:#cbd5e1}
+  .kpi .val{font-size:19px;font-weight:700;margin:3px 0}
+  .kpi .sub{font-size:10.5px;color:#cbd5e1}
   .delta{display:inline-block;margin-top:4px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700}
   .delta.good{background:rgba(16,185,129,.2);color:#34d399}
   .delta.bad{background:rgba(239,68,68,.25);color:#fca5a5}
@@ -239,7 +244,7 @@ export function exportOfflineHTMLReport(
   .dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
   details{border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;margin-top:10px;background:#f8fafc}
   summary{font-weight:700;font-size:13px;cursor:pointer;color:#1e293b}
-  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11.5px;background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;overflow-x:auto}
+  .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;overflow-x:auto;white-space:pre-wrap}
   @media print{
     body{background:#fff;padding:0}
     .page{box-shadow:none;border:none;padding:10px}
@@ -253,7 +258,7 @@ export function exportOfflineHTMLReport(
   <!-- ZON A: TERAS PERBANDINGAN -->
   <div class="header">
     <div>
-      <span class="tag">LAPORAN ANALISIS TERMAL-BENDALIR · v4</span>
+      <span class="tag">LAPORAN ANALISIS TERMAL-BENDALIR · v4.1</span>
       <h1 style="margin:6px 0 4px;font-size:20px">Heatsink Profil Slim &amp; Kipas Embedded</h1>
       <div style="font-size:12px;color:#475569">
         Kod Konfigurasi: <strong>${esc(result.configCode)}</strong> · Dijana pada ${esc(nowStr)}
@@ -290,16 +295,16 @@ export function exportOfflineHTMLReport(
       ${deltaBadge(result.opFlowCFM, refR?.opFlowCFM, 'CFM', false, 1)}
     </div>
     <div class="kpi">
-      <div class="lbl">Kuasa 12V &amp; Akustik</div>
-      <div class="val">${result.electricalPowerW.toFixed(2)} W</div>
-      <div class="sub">${result.current12VA.toFixed(2)} A @ 12V · ~${result.noiseDbA.toFixed(0)} dBA (${esc(result.noiseLabel)})</div>
+      <div class="lbl">Kuasa 12V &amp; Akustik RSI</div>
+      <div class="val">${result.electricalPowerW.toFixed(2)} W · ~${result.noiseDbA.toFixed(0)} dBA</div>
+      <div class="sub">${result.current12VA.toFixed(2)} A · BPF ${Math.round(result.bladePassingFreqHz)}Hz · GCD=${result.rsiGcd}</div>
       ${deltaBadge(result.noiseDbA, refR?.noiseDbA, 'dBA', true, 1)}
     </div>
     <div class="kpi">
-      <div class="lbl">Udara Keluar (T<sub>out</sub>)</div>
-      <div class="val">${result.airOutletTempC.toFixed(1)} °C</div>
-      <div class="sub">ΔT<sub>air</sub> = +${result.airTempRiseC.toFixed(1)} K (T<sub>amb</sub> ${params.ambientTempC}°C)</div>
-      ${deltaBadge(result.airOutletTempC, refR?.airOutletTempC, '°C', true, 1)}
+      <div class="lbl">Dwi-Suhu Udara Keluar</div>
+      <div class="val">${result.airChannelOutletTempC.toFixed(1)}° / ${result.airOutletTempC.toFixed(1)}°C</div>
+      <div class="sub">Celah Sirip (Q<sub>ch</sub>) / Campuran Pukal (Q<sub>fan</sub>)</div>
+      ${deltaBadge(result.airChannelOutletTempC, refR?.airChannelOutletTempC, '°C', true, 1)}
     </div>
     <div class="kpi">
       <div class="lbl">Aliran Celah Sirip</div>
@@ -308,9 +313,9 @@ export function exportOfflineHTMLReport(
       ${deltaBadge(result.opChannelVelocityMs, refR?.opChannelVelocityMs, 'm/s', false, 1)}
     </div>
     <div class="kpi">
-      <div class="lbl">Perolakan &amp; Sirip</div>
-      <div class="val">${result.convectionHEff.toFixed(0)} W/m²K</div>
-      <div class="sub">η<sub>fin</sub> = ${result.finEfficiencyPct.toFixed(0)}% · Capaian ${result.airflowReachUtilPct.toFixed(0)}%</div>
+      <div class="lbl">Perolakan Dua-Zon</div>
+      <div class="val">${result.convectionHEff.toFixed(0)} / ${result.convectionHImpingement.toFixed(0)}</div>
+      <div class="sub">h<sub>ch</sub> / h<sub>imp</sub> (W/m²K) · UA<sub>imp</sub> ${result.impingementHeatSharePct.toFixed(1)}%</div>
       ${deltaBadge(result.convectionHEff, refR?.convectionHEff, 'W/m²K', false, 0)}
     </div>
     <div class="kpi">
@@ -332,14 +337,14 @@ export function exportOfflineHTMLReport(
       <h2>Lembaran Penuh Parameter Input (Baris Tetap)</h2>
       <table>
         <tr><th>Parameter</th><th>Nilai Semasa</th>${refA ? '<th>Rujukan A</th>' : ''}</tr>
-        <tr><td>Topologi &amp; Bahan</td><td>${params.topology === 'radial' ? 'Sirip Jejari' : 'Segi Empat Poket'} · ${esc(mat.name)}</td>${refA ? `<td>${refA.params.topology === 'radial' ? 'Jejari' : 'Segi Empat'} · ${esc(MATERIALS[refA.params.materialId].shortName)}</td>` : ''}</tr>
+        <tr><td>Topologi &amp; Aloi Logam</td><td>${params.topology === 'radial' ? 'Sirip Jejari' : 'Segi Empat Poket'} · ${esc(mat.name)} (k=${mat.kThermal} W/mK)</td>${refA ? `<td>${refA.params.topology === 'radial' ? 'Jejari' : 'Segi Empat'} · ${esc(MATERIALS[refA.params.materialId].shortName)}</td>` : ''}</tr>
+        <tr><td>Kaedah Pengilangan (DFM)</td><td><strong>${esc(result.dfmMethod)}</strong> (AR = ${result.aspectRatio.toFixed(1)})</td>${refA ? `<td>${esc(refA.result.dfmMethod)}</td>` : ''}</tr>
         <tr><td>Envelop (W × L × H)</td><td>${params.baseWidthMm} × ${params.topology === 'radial' ? params.baseWidthMm : params.baseLengthMm} × ${params.totalHeightMm} mm</td>${refA ? `<td>${refA.params.baseWidthMm} × ${refA.params.baseLengthMm} × ${refA.params.totalHeightMm} mm</td>` : ''}</tr>
         <tr><td>Tapak (t<sub>b</sub>) &amp; Sirip (N × t)</td><td>t<sub>b</sub>=${params.baseThicknessMm} mm · ${params.finCount} sirip × ${params.finThicknessMm} mm (Celah ${result.finGapMm.toFixed(2)} mm)</td>${refA ? `<td>t<sub>b</sub>=${refA.params.baseThicknessMm} · ${refA.params.finCount}×${refA.params.finThicknessMm} mm</td>` : ''}</tr>
-        <tr><td>Kipas &amp; Poket</td><td>Ø${result.fan.fanDiameterMm.toFixed(0)} mm (Hab r=${params.hubRadiusMm}, Span=${params.bladeSpanMm}) · Poket Ø${result.fan.pocketDiameterMm.toFixed(1)} mm</td>${refA ? `<td>Ø${refA.result.fan.fanDiameterMm.toFixed(0)} mm · Poket Ø${refA.result.fan.pocketDiameterMm.toFixed(1)} mm</td>` : ''}</tr>
-        <tr><td>Bilah &amp; Aerofoil</td><td>${params.bladeCount} bilah · Kord ${params.rootChordMm} mm · Taper ${params.taperRatio}× · Sweep ${params.sweepMode} (${params.sweepMm} mm)</td>${refA ? `<td>${refA.params.bladeCount} bilah · ${refA.params.sweepMode} (${refA.params.sweepMm} mm)</td>` : ''}</tr>
-        <tr><td>Mod Twist &amp; RPM</td><td>${params.autoTwist ? `Auto-Twist (Reka ${params.designRpm} RPM, α=${params.targetAlphaDeg}°)` : `Manual (${params.rootTwistDeg}°→${params.tipTwistDeg}°)`} · <strong>Operasi ${params.rpm} RPM</strong></td>${refA ? `<td>Operasi ${refA.params.rpm} RPM</td>` : ''}</tr>
+        <tr><td>Kipas, Poket &amp; Teduhan Hab</td><td>Ø${result.fan.fanDiameterMm.toFixed(0)} mm · Poket Ø${result.fan.pocketDiameterMm.toFixed(1)} mm · Hub Shadow ${result.hubShadowPct.toFixed(1)}%</td>${refA ? `<td>Ø${refA.result.fan.fanDiameterMm.toFixed(0)} mm · Poket Ø${refA.result.fan.pocketDiameterMm.toFixed(1)} mm</td>` : ''}</tr>
+        <tr><td>Bilah &amp; Interaksi RSI</td><td>${params.bladeCount} bilah · GCD(B,N)=${result.rsiGcd} · Tip Clearance ${params.tipClearanceMm} mm · BPF ${Math.round(result.bladePassingFreqHz)} Hz</td>${refA ? `<td>${refA.params.bladeCount} bilah · GCD=${refA.result.rsiGcd}</td>` : ''}</tr>
+        <tr><td>Mod Twist &amp; RPM</td><td>${params.autoTwist ? `Auto-Twist (Reka ${params.designRpm} RPM, Vz=${params.targetVz}, α=${params.targetAlphaDeg}°)` : `Manual (${params.rootTwistDeg}°→${params.tipTwistDeg}°)`} · <strong>Operasi ${params.rpm} RPM</strong></td>${refA ? `<td>Operasi ${refA.params.rpm} RPM</td>` : ''}</tr>
         <tr><td>Sumber Haba &amp; TIM</td><td>TDP ${params.tdpWatts} W · Die ${params.dieSizeMm}×${params.dieSizeMm} mm · ${esc(tim.shortName)} (${params.timResistance} °C/W)</td>${refA ? `<td>${refA.params.tdpWatts} W · Die ${refA.params.dieSizeMm} mm · ${refA.params.timResistance} °C/W</td>` : ''}</tr>
-        <tr><td>Kaedah Pengilangan (DFM)</td><td>${esc(result.dfmMethod)} (AR = ${result.aspectRatio.toFixed(1)})</td>${refA ? `<td>${esc(refA.result.dfmMethod)}</td>` : ''}</tr>
       </table>
     </div>
     <div class="card">
@@ -365,19 +370,22 @@ export function exportOfflineHTMLReport(
 
   <!-- Graf P-Q Lebar Penuh -->
   <div class="card" style="margin-bottom:16px">
-    <h2>Lengkung Operasi P-Q Bersepadu (BEM + Pam Emparan vs Rintangan Sirip)</h2>
+    <h2>Lengkung Operasi P-Q Bersepadu (BEM + Pemulihan Pam Emparan vs Rintangan Sirip)</h2>
     ${buildPqSvg(result, refA)}
     <div style="font-size:11px;color:#475569;margin-top:6px">
-      Garis Biru = Lengkung P-Q Kipas Semasa · Garis Oren Putus = Rintangan Sistem Sirip (termasuk belokan 90° &amp; bypass) ${refA ? '· Garis Ungu Putus = Rujukan A (Kunci A)' : ''}
+      Garis Biru = Lengkung P-Q Kipas Semasa (Shutoff ${result.fan.shutoffPressurePa.toFixed(1)} Pa) · Garis Oren Putus = Rintangan Sistem Sirip (termasuk belokan 90° &amp; bypass) ${refA ? '· Garis Ungu Putus = Rujukan A (Kunci A)' : ''}
     </div>
   </div>
 
   <!-- Petikan Verifikasi Berangka -->
   <div class="card">
     <h2>Petikan Verifikasi Berangka (Internal Solver State untuk Semakan SWFS)</h2>
-    <div class="mono">T_j=${result.junctionTempC.toFixed(2)}C | T_base_center=${result.baseCenterTempC.toFixed(2)}C | T_base_edge=${result.baseEdgeTempC.toFixed(2)}C | T_out=${result.airOutletTempC.toFixed(2)}C
+    <div class="mono">T_j=${result.junctionTempC.toFixed(2)}C | T_base_center=${result.baseCenterTempC.toFixed(2)}C | T_base_edge=${result.baseEdgeTempC.toFixed(2)}C
+T_out_channel(Q_ch)=${result.airChannelOutletTempC.toFixed(2)}C (+${result.airChannelTempRiseC.toFixed(2)}K) | T_out_mixed(Q_fan)=${result.airOutletTempC.toFixed(2)}C (+${result.airTempRiseC.toFixed(2)}K)
+h_channel=${result.convectionHEff.toFixed(1)} W/m2K | h_impingement=${result.convectionHImpingement.toFixed(1)} W/m2K (UA_imp=${result.impingementHeatSharePct.toFixed(1)}%, HubShadow=${result.hubShadowPct.toFixed(1)}%)
 Q_fan=${result.opFlowCFM.toFixed(2)}CFM (${result.opFlowM3s.toFixed(5)} m3/s) | Q_channel=${result.opChannelFlowCFM.toFixed(2)}CFM | Bypass=${result.bypassFractionPct.toFixed(1)}% | dP_op=${result.opStaticPressurePa.toFixed(2)}Pa
-Rotating_Region_Dia=${result.fan.rotatingRegionDiaMm.toFixed(2)}mm | U_tip=${result.fan.tipSpeedMs.toFixed(2)}m/s | P_shaft=${result.shaftPowerOpW.toFixed(3)}W | P_elec12V=${result.electricalPowerW.toFixed(3)}W (${result.current12VA.toFixed(3)}A)</div>
+Rotating_Region_Dia=${result.fan.rotatingRegionDiaMm.toFixed(2)}mm | U_tip=${result.fan.tipSpeedMs.toFixed(2)}m/s | BPF=${result.bladePassingFreqHz.toFixed(1)}Hz | GCD(B,N)=${result.rsiGcd} (+${result.rsiPenaltyDbA.toFixed(2)}dBA)
+P_shaft=${result.shaftPowerOpW.toFixed(3)}W | P_elec12V=${result.electricalPowerW.toFixed(3)}W (${result.current12VA.toFixed(3)}A) | Noise=~${result.noiseDbA.toFixed(1)}dBA</div>
   </div>
 
   <!-- ZON B: TAMBAHAN & RUJUKAN (AKORDION BOLEH LIPAT) -->
@@ -390,24 +398,25 @@ Rotating_Region_Dia=${result.fan.rotatingRegionDiaMm.toFixed(2)}mm | U_tip=${res
   </details>
 
   <details>
-    <summary>2. Spesifikasi Persamaan Matematik &amp; Pemalar Fizik</summary>
+    <summary>2. Spesifikasi Persamaan Matematik v4.1 &amp; Pemalar Fizik</summary>
     <ul style="font-size:12px;color:#334155;margin-top:8px">
       <li><strong>Sifat Udara (25–30°C):</strong> ρ = 1.184 kg/m³, μ = 1.85×10<sup>-5</sup> Pa·s, c<sub>p</sub> = 1007 J/(kg·K), k<sub>udara</sub> = 0.0263 W/(m·K), Pr = 0.71.</li>
-      <li><strong>Aerodinamik Kipas (BEM + Pemulihan Emparan):</strong> dT = B·(dL·cos φ − dD·sin φ)·η<sub>tip</sub> ditambah komponen pam emparan ΔP<sub>centrif</sub> = ψ<sub>0</sub>·exp(−(φ<sub>f</sub>/0.16)²)·½ρU<sub>tip</sub>² pada zon aliran rendah supaya lengkung shutoff realistik.</li>
-      <li><strong>Pembahagian Aliran Pintas (Bypass):</strong> ΔP<sub>saluran</sub>(Q<sub>ch</sub>) = ΔP<sub>pintas</sub>(Q<sub>tot</sub> − Q<sub>ch</sub>) diselesaikan secara lelaran untuk memodelkan udara terpantul keluar di bahagian atas sirip yang terbuka.</li>
-      <li><strong>Perolakan Teertstra &amp; ε-NTU:</strong> Nu<sub>b</sub> = [(Re*·Pr/2)<sup>-3</sup> + (0.664·Re*<sup>½</sup>·Pr<sup>⅓</sup>·√(1 + 3.65/Re*<sup>½</sup>))<sup>-3</sup>]<sup>-⅓</sup>; R<sub>conv+cal</sub> = 1 / [ṁ<sub>ch</sub>·c<sub>p</sub>·(1 − e<sup>−NTU</sup>)].</li>
-      <li><strong>Rintangan Penyebaran (Lee-Song-Au):</strong> R<sub>spread</sub> = ψ<sub>avg</sub>(ε, τ, Bi) / (√π · k<sub>logam</sub> · r<sub>die</sub>).</li>
+      <li><strong>Aerodinamik Kipas (BEM + Pemulihan Emparan Tanpa Double-Hump):</strong> dT = B·(dL·cos φ − dD·sin φ)·η<sub>tip</sub> ditambah pampasan pam emparan elemen terpegun pada zon aliran rendah serta komponen jejari Gaussian σ = 0.25 supaya tekanan shutoff kekal monotonik di atas pelana stall.</li>
+      <li><strong>Perolakan Dua-Zon (h<sub>channel</sub> + h<sub>impingement</sub>):</strong> Zon 1 mengira hentaman anulus lantai poket (Martin-inspired, diskalakan oleh faktor teduhan hab 1 − 0.55·(r<sub>hub</sub>/r<sub>tip</sub>)²); Zon 2 menggunakan korelasi Teertstra + capaian aliran luar. Kedua-duanya diganding ke dalam ε-NTU: UA<sub>tot</sub> = h<sub>imp</sub>A<sub>annulus</sub> + h<sub>ch</sub>A<sub>ch,eff</sub>.</li>
+      <li><strong>Dwi-Suhu Udara Keluar:</strong> T<sub>out,ch</sub> = T<sub>amb</sub> + Q<sub>TDP</sub>/(ṁ<sub>ch</sub>c<sub>p</sub>) ialah suhu udara keluar terus di celah sirip; T<sub>out,mixed</sub> = T<sub>amb</sub> + Q<sub>TDP</sub>/(ṁ<sub>fan</sub>c<sub>p</sub>) ialah suhu campuran pukal selepas bercampur dengan aliran pintas (bypass).</li>
+      <li><strong>Rintangan Penyebaran (Lee-Song-Au):</strong> R<sub>spread</sub> = ψ<sub>avg</sub>(ε, τ, Bi) / (√π · k<sub>logam</sub> · r<sub>die</sub>) menggunakan Bi berwajaran keseluruhan tapak supaya tidak melebih-lebihkan penyejukan di bawah zon genangan hab motor.</li>
+      <li><strong>Akustik RSI:</strong> Menambah penalti tonal berasaskan jarak kelegaan hujung bilah (tipClearance) dan kesegerakan fasa GCD(B, N<sub>fin</sub>) pada frekuensi BPF = (RPM/60)·B.</li>
     </ul>
   </details>
 
   <details>
     <summary>3. Panduan Pantas Persediaan SolidWorks Flow Simulation (SWFS) &amp; Had Model</summary>
     <ol style="font-size:12px;color:#334155;margin-top:8px">
-      <li>Eksport fail <strong>.STEP CFD (4-Jasad)</strong> dari menu Eksport di bar atas — ia mengandungi jasad <em>Heatsink</em>, <em>Rotor</em>, <em>Chip</em>, dan silinder <em>Rotating_Region</em> pada koordinat yang tepat (mm).</li>
+      <li>Eksport fail <strong>.STEP CFD (4-Jasad)</strong> dari menu Eksport di bar atas — ia hanya mengeksport 4 pepejal bersih (<em>Heatsink</em>, <em>Rotor</em>, <em>Chip</em>, dan silinder <em>Rotating_Region</em> Ø${result.fan.rotatingRegionDiaMm.toFixed(1)} mm) dan <strong>mengecualikan wayar PWM hiasan</strong> secara automatik bagi mengelakkan sliver faces semasa meshing SWFS.</li>
       <li>Dalam Wizard SWFS, pilih <strong>External Analysis</strong>, aktifkan <strong>Heat Conduction in Solids</strong> dan <strong>Rotation (Local Region - Averaging)</strong>.</li>
       <li>Tetapkan jasad <em>Rotating_Region</em> pada <strong>${params.rpm} RPM</strong> (arah jam dilihat dari atas +Z), tetapkan bahan logam <strong>${esc(mat.name)}</strong> (k=${mat.kThermal} W/mK) pada <em>Heatsink</em>, dan <strong>Volume Heat Source = ${params.tdpWatts} W</strong> pada jasad <em>Chip</em>.</li>
-      <li>Masukkan <strong>Contact Resistance = ${params.timResistance} °C/W</strong> (atau konduktiviti TIM setara) di antara permukaan atas cip dan tapak heatsink.</li>
-      <li><strong>Had Kejujuran Model:</strong> Enjin analitikal ini ialah model 1D/kuasi-3D untuk penentuan saiz awal dan perbandingan tren. Dalam SWFS 3D sebenar, perbezaan sekitar ±5–15% adalah normal disebabkan kesan pusaran bucu, aliran sekunder hujung bilah, dan sinaran terma.</li>
+      <li>Masukkan <strong>Contact Resistance = ${params.timResistance} °C/W</strong> di antara permukaan atas cip dan tapak heatsink. Semasa membandingkan prob suhu udara keluar dalam SWFS, bandingkan prob tepat di celah sirip dengan <strong>T<sub>out,ch</sub> (${result.airChannelOutletTempC.toFixed(1)}°C)</strong> dan purata domain keluar jauh dengan <strong>T<sub>out,mixed</sub> (${result.airOutletTempC.toFixed(1)}°C)</strong>.</li>
+      <li><strong>Had Kejujuran Model:</strong> Enjin analitikal ini ialah model kuasi-3D untuk penentuan saiz awal dan perbandingan tren. Perbezaan sekitar ±5–15% berbanding SWFS 3D penuh adalah normal disebabkan pusaran sudut, aliran sekunder hujung bilah, dan sinaran terma.</li>
     </ol>
   </details>
 </div>

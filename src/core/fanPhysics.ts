@@ -98,8 +98,8 @@ export function getStationChordMm(u: number, params: SlimCoolerParams): number {
 
 /**
  * Sudut pitch/twist fizikal bilah pada stesen f ∈ [0, 1].
- * Diasingkan daripada RPM operasi (guna designRpm) supaya menukar RPM ujian
- * tidak mengubah bentuk fizikal bilah — mematuhi Hukum Afiniti Kipas!
+ * Diasingkan daripada RPM operasi & rintangan sistem (guna designRpm & targetVz)
+ * supaya geometri fizikal bilah kekal tetap semasa ujian perbandingan SWFS.
  */
 export function getPhysicalBladeTwistDeg(
   f: number,
@@ -117,7 +117,10 @@ export function getPhysicalBladeTwistDeg(
 }
 
 /**
- * Menilai prestasi hibrid BEM + Pemulihan Tekanan Emparan (Shutoff) pada sebarang Vz (m/s).
+ * Menilai prestasi hibrid BEM + Pemulihan Pam Emparan (v4.1):
+ * Menghapuskan artifak puncak berganda (double-hump) pada lengkung P-Q dengan
+ * menggabungkan pemulihan emparan pada elemen bilah terpegun di zon aliran rendah
+ * serta komponen pam jejari berlebar Gaussian 0.25.
  */
 export function evaluateFanAtAxialVelocity(
   vzMs: number,
@@ -127,6 +130,7 @@ export function evaluateFanAtAxialVelocity(
   staticPressurePa: number;
   shaftPowerW: number;
   hasStall: boolean;
+  minAlphaDeg: number;
   maxAlphaDeg: number;
   stations: StationResult[];
 } {
@@ -155,13 +159,18 @@ export function evaluateFanAtAxialVelocity(
   const tipLossFactor = Math.max(0.65, 1 - 1.35 * clearanceRatio * ringBonus);
   const maxBladeHM = Math.max(0.004, (params.rotorHeightMm - 1.2) / 1000);
 
+  const vzSafe = Math.max(0.02, vzMs);
+  const flowCoeff = vzSafe / Math.max(0.5, uTipMs);
+  // Pemberat pemulihan emparan: kuat di zon shutoff (Q->0), melandai pada aliran tinggi
+  const stallRecWeight = Math.exp(-Math.pow(flowCoeff / 0.32, 2));
+
   const stations: StationResult[] = [];
   let totalThrustN = 0;
+  let totalCentrifCompN = 0;
   let totalTorqueNm = 0;
+  let minAlphaDeg = 90;
   let maxAlphaDeg = -90;
   let stalledStations = 0;
-
-  const vzSafe = Math.max(0.02, vzMs);
 
   for (let i = 0; i < stationCount; i++) {
     const f = i / (stationCount - 1);
@@ -186,6 +195,7 @@ export function evaluateFanAtAxialVelocity(
     const alphaDeg = twistDeg - phiDeg;
 
     const { cl, cd, stalled } = getLowRePolar(alphaDeg, camberPct);
+    if (alphaDeg < minAlphaDeg) minAlphaDeg = alphaDeg;
     if (alphaDeg > maxAlphaDeg) maxAlphaDeg = alphaDeg;
     if (stalled) stalledStations++;
 
@@ -203,6 +213,16 @@ export function evaluateFanAtAxialVelocity(
 
     totalThrustN += dT;
     totalTorqueNm += Math.max(0, dQ);
+
+    // Pampasan pam emparan 3D pada elemen bilah terpegun di zon aliran rendah
+    if (alphaDeg > 12.5) {
+      const ex = alphaDeg - 12.5;
+      const clStallRec =
+        (1.55 - cl) * (0.88 + 0.018 * Math.min(ex, 25.0)) * stallRecWeight;
+      const dLRec = qDyn * chordM * clStallRec * drM;
+      totalCentrifCompN +=
+        params.bladeCount * dLRec * Math.cos(phiRad) * tipLossFactor;
+    }
 
     stations.push({
       index: i,
@@ -223,27 +243,34 @@ export function evaluateFanAtAxialVelocity(
   }
 
   const dpBem = Math.max(0, totalThrustN / sweptAreaM2);
+  const dpRec = Math.max(0, totalCentrifCompN / sweptAreaM2);
 
-  // Komponen tekanan pam emparan (centrifugal pumping) pada aliran rendah (Q -> 0)
-  // Mengelakkan anomali keruntuhan shutoff dalam poket embedded (setara kelakuan SWFS)
+  // Komponen tekanan pam jejari asas (lebar Gaussian 0.25 -> pelana stall licin tanpa puncak surge)
   const midChord = getStationChordMm(0.5, params);
   const solidity =
     (params.bladeCount * midChord) /
     (2 * Math.PI * (params.hubRadiusMm + 0.5 * params.bladeSpanMm));
-  const flowCoeff = vzSafe / Math.max(0.5, uTipMs);
-  const centrifWeight = Math.exp(-Math.pow(flowCoeff / 0.16, 2));
+  const centrifWeight = Math.exp(-Math.pow(flowCoeff / 0.25, 2));
   const hFactor = Math.min(1.15, Math.max(0.6, params.rotorHeightMm / 16));
-  const psiShutoff =
-    0.36 * Math.min(1.35, 0.55 + 0.65 * solidity) * hFactor * tipLossFactor;
-  const dpCentrif = centrifWeight * psiShutoff * 0.5 * AIR_DENSITY * uTipMs * uTipMs;
+  const dpRadial =
+    centrifWeight *
+    0.24 *
+    Math.min(1.35, 0.55 + 0.65 * solidity) *
+    hFactor *
+    tipLossFactor *
+    0.5 *
+    AIR_DENSITY *
+    uTipMs *
+    uTipMs;
 
-  const staticPressurePa = dpBem + dpCentrif;
+  const staticPressurePa = dpBem + dpRec + dpRadial;
   const shaftPowerW = totalTorqueNm * omega;
 
   return {
     staticPressurePa,
     shaftPowerW,
     hasStall: stalledStations >= 2,
+    minAlphaDeg,
     maxAlphaDeg,
     stations,
   };
@@ -262,14 +289,12 @@ export function evaluateEmbeddedFan(
   const fanDiameterMm = (params.hubRadiusMm + params.bladeSpanMm) * 2;
   const ringExtraMm = params.barrierRing ? 2.4 : 0;
   const pocketDiameterMm = fanDiameterMm + ringExtraMm + 2 * params.tipClearanceMm;
-  // Rotating Region diameter berada tepat di tengah jurang tip clearance untuk SWFS
   const rotatingRegionDiaMm = fanDiameterMm + ringExtraMm + params.tipClearanceMm;
 
   const omega = (activeRpm * 2 * Math.PI) / 60;
   const sweptAreaM2 = Math.max(1e-5, Math.PI * (rTipM * rTipM - rHubM * rHubM));
   const tipSpeedMs = omega * rTipM;
 
-  // Cari halaju aliran bebas (Vz_free) di mana DeltaP_fan merentasi 0 Pa
   let vzFree = 0.4;
   const stepVz = Math.max(0.15, tipSpeedMs * 0.03);
   while (vzFree < Math.max(25, tipSpeedMs * 1.4)) {
@@ -308,6 +333,7 @@ export function evaluateEmbeddedFan(
     shutoffPressurePa: shutoffRes.staticPressurePa,
     maxStaticPressurePa: Math.max(shutoffRes.staticPressurePa, designRes.staticPressurePa),
     shaftPowerW: designRes.shaftPowerW,
+    minAlphaDeg: designRes.minAlphaDeg,
     maxAlphaDeg: designRes.maxAlphaDeg,
     hasStallRisk: designRes.hasStall,
     stations: designRes.stations,

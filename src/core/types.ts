@@ -29,7 +29,7 @@ export interface TimSpec {
   id: TimId;
   name: string;
   shortName: string;
-  rTim: number; // °C/W (untuk rujukan die piawai)
+  rTim: number; // °C/W
   note: string;
 }
 
@@ -45,7 +45,7 @@ export interface SlimCoolerParams {
   baseThicknessMm: number;   // 2.0 - 15.0 mm
   finCount: number;          // 8 - 90 unit
   finThicknessMm: number;    // 0.4 - 4.0 mm
-  cableSlot: boolean;        // Alur kabel PWM
+  cableSlot: boolean;        // Alur kabel PWM (paparan 3D sahaja; dikecualikan dari .STEP CFD)
 
   // 2. Geometri Kipas & Aerodinamik
   designRpm: number;         // RPM Reka Bentuk Bilah (untuk Auto-Twist sahaja)
@@ -71,7 +71,7 @@ export interface SlimCoolerParams {
   rotorHeightMm: number;     // 6 - 50 mm
 
   // 3. Sumber Haba & Titik Operasi
-  rpm: number;               // RPM Operasi Ujian (600 - 8000 RPM) - bebas daripada bentuk bilah!
+  rpm: number;               // RPM Operasi Ujian (600 - 8000 RPM)
   tdpWatts: number;          // 10 - 250 W
   dieSizeMm: number;         // Saiz cip silikon segi empat (10 - 45 mm)
   timId: TimId;              // Jenis TIM
@@ -132,6 +132,7 @@ export interface FanPerformance {
   maxStaticPressurePa: number;
   shutoffPressurePa: number;
   shaftPowerW: number;
+  minAlphaDeg: number;
   maxAlphaDeg: number;
   hasStallRisk: boolean;
   stations: StationResult[];
@@ -162,11 +163,15 @@ export interface CoupledThermalResult {
   bypassFractionPct: number;
   airflowReachUtilPct: number;
   opStalled: boolean;
+  isFreeDeliveryZone: boolean;
 
-  // Kuasa Elektrik (12V DC) & Akustik
+  // Kuasa Elektrik (12V DC) & Akustik (termasuk pembetulan RSI GCD & tipClearance)
   shaftPowerOpW: number;
   electricalPowerW: number;
   current12VA: number;
+  bladePassingFreqHz: number;
+  rsiGcd: number;
+  rsiPenaltyDbA: number;
   noiseDbA: number;
   noiseLabel: 'Senyap' | 'Sederhana' | 'Bising' | 'Sangat Bising';
 
@@ -177,16 +182,21 @@ export interface CoupledThermalResult {
   surfaceAreaCm2: number;
   massGrams: number;
 
-  // Prestasi Termal & Aliran Bendalir (Setara SWFS)
+  // Prestasi Termal Dua-Zon (h_channel + h_impingement) & Dwi-Tout
   reynoldsNumber: number;
   flowRegime: 'Laminar' | 'Peralihan' | 'Gelora';
   convectionHLocal: number;
-  convectionHEff: number;
+  convectionHEff: number;         // h_channel berkesan (Teertstra + reach decay)
+  convectionHImpingement: number; // h_impingement anulus lantai poket (Martin + hub shadow)
+  impingementHeatSharePct: number;// % sumbangan UA_imp terhadap UA_tot
+  hubShadowPct: number;           // % luas poket ditutup hab motor
   finEfficiencyPct: number;
-  airTempRiseC: number;
-  airOutletTempC: number;
+  airTempRiseC: number;           // Delta T_air campuran pukal (Q_fan)
+  airOutletTempC: number;         // T_out campuran pukal (Q_fan)
+  airChannelTempRiseC: number;    // Delta T_air celah sirip (Q_channel)
+  airChannelOutletTempC: number;  // T_out celah sirip (Q_channel)
   breakdown: ThermalBreakdown;
-  thermalResistance: number;   // R_hs = R_convCal + R_base1D + R_spread
+  thermalResistance: number;      // R_hs = R_convCal + R_base1D + R_spread
   timResistance: number;
   junctionTempC: number;
   baseCenterTempC: number;
@@ -198,7 +208,7 @@ export interface CoupledThermalResult {
   globalBadgeText: string;
   thermalStatus: 'optimum' | 'warning' | 'critical';
   thermalMessage: string;
-  aeroStatus: 'stable' | 'stall-risk';
+  aeroStatus: 'stable' | 'stall-risk' | 'free-delivery';
   aeroMessage: string;
   narrativeText: string;
   dfmMethod: string;

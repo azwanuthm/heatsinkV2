@@ -9,15 +9,15 @@ import {
 } from '../core/types';
 
 /**
- * 4 Bahan Logam Industri Sebenar (tanpa warna kosmetik biru/hitam)
- * Setiap bahan mempunyai trade-off k, ketumpatan, & proses pengilangan sebenar.
+ * 4 Bahan Logam Industri Sebenar dengan nama aloi neutral (proses pengilangan
+ * ditentukan secara dinamik oleh enjin DFM mengikut nisbah aspek & ketebalan sirip).
  */
 export const MATERIALS: Record<MaterialId, MaterialSpec> = {
   'al-6063': {
     id: 'al-6063',
-    name: 'Aluminium 6063-T5 (Extruded)',
+    name: 'Aluminium 6063-T5',
     shortName: 'Al-6063-T5',
-    processTag: 'Extrusion Piawai',
+    processTag: 'Lazim: Extrusion / CNC',
     kThermal: 201,
     density: 2700,
     colorHex: '#cbd5e1',
@@ -27,9 +27,9 @@ export const MATERIALS: Record<MaterialId, MaterialSpec> = {
   },
   'al-1050': {
     id: 'al-1050',
-    name: 'Aluminium 1050 (Skived / Forged)',
+    name: 'Aluminium 1050',
     shortName: 'Al-1050',
-    processTag: 'Skived / Cold-Forged',
+    processTag: 'Lazim: Skived / Forged',
     kThermal: 229,
     density: 2710,
     colorHex: '#e2e8f0',
@@ -39,9 +39,9 @@ export const MATERIALS: Record<MaterialId, MaterialSpec> = {
   },
   adc12: {
     id: 'adc12',
-    name: 'Aluminium ADC12 (Die-Cast)',
+    name: 'Aluminium ADC12',
     shortName: 'Al-ADC12',
-    processTag: 'High-Pressure Die-Cast',
+    processTag: 'Lazim: Die-Casting',
     kThermal: 96,
     density: 2740,
     colorHex: '#94a3b8',
@@ -53,7 +53,7 @@ export const MATERIALS: Record<MaterialId, MaterialSpec> = {
     id: 'cu-c110',
     name: 'Kuprum Elektrolitik C11000',
     shortName: 'Kuprum C110',
-    processTag: 'Skived / Soldered Cu',
+    processTag: 'Lazim: Skived / Soldered',
     kThermal: 385,
     density: 8960,
     colorHex: '#c87544',
@@ -112,7 +112,7 @@ export const SLIM_PRESETS: SlimPreset[] = [
   {
     id: 'sff-square-28',
     label: 'SFF Square 28mm',
-    subtitle: 'Al-6063 Extruded · 65W',
+    subtitle: 'Al-6063-T5 · 65W',
     params: {
       presetId: 'sff-square-28',
       topology: 'square-pocket',
@@ -157,7 +157,7 @@ export const SLIM_PRESETS: SlimPreset[] = [
   {
     id: 'radial-slim-32',
     label: 'Radial Slim 32mm',
-    subtitle: 'Al-1050 Skived · 65W',
+    subtitle: 'Al-1050 · 65W (GCD=1)',
     params: {
       presetId: 'radial-slim-32',
       topology: 'radial',
@@ -166,14 +166,14 @@ export const SLIM_PRESETS: SlimPreset[] = [
       baseLengthMm: 96,
       totalHeightMm: 32,
       baseThicknessMm: 5.5,
-      finCount: 56,
-      finThicknessMm: 0.9,
+      finCount: 58,
+      finThicknessMm: 0.95,
       cableSlot: false,
       designRpm: 2600,
       rpm: 2600,
-      targetVz: 3.6,
+      targetVz: 5.6,
       autoTwist: true,
-      targetAlphaDeg: 5.0,
+      targetAlphaDeg: 6.5,
       rootTwistDeg: 48,
       tipTwistDeg: 22,
       bladeCount: 9,
@@ -202,7 +202,7 @@ export const SLIM_PRESETS: SlimPreset[] = [
   {
     id: 'chipset-adc12-20',
     label: 'Chipset 20mm',
-    subtitle: 'Al-ADC12 Die-Cast · 35W',
+    subtitle: 'Al-ADC12 · 35W',
     params: {
       presetId: 'chipset-adc12-20',
       topology: 'square-pocket',
@@ -291,9 +291,6 @@ export const SLIM_PRESETS: SlimPreset[] = [
   },
 ];
 
-/**
- * 4 Senario Paradoks Kejuruteraan untuk diuji & disahkan dalam SWFS
- */
 export const PARADOX_SCENARIOS: ParadoxScenario[] = [
   {
     id: 'choked-fins',
@@ -362,9 +359,6 @@ export const PARADOX_SCENARIOS: ParadoxScenario[] = [
   },
 ];
 
-/**
- * 3 Cabaran Mini P&P Interaktif (status lulus/gagal dikira secara langsung)
- */
 export const MINI_CHALLENGES: MiniChallenge[] = [
   {
     id: 'silent-sff',

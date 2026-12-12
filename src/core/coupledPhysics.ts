@@ -18,6 +18,17 @@ const AIR_K = 0.0263;   // W/(m·K)
 const AIR_CP = 1007.0;  // J/(kg·K)
 const AIR_PR = 0.71;
 
+function calcGcd(a: number, b: number): number {
+  let x = Math.abs(Math.round(a));
+  let y = Math.abs(Math.round(b));
+  while (y !== 0) {
+    const t = y;
+    y = x % y;
+    x = t;
+  }
+  return Math.max(1, x);
+}
+
 interface CorePointSolve {
   fan: ReturnType<typeof evaluateEmbeddedFan>;
   pqCurve: PQPoint[];
@@ -31,9 +42,13 @@ interface CorePointSolve {
   bypassFractionPct: number;
   airflowReachUtilPct: number;
   opBem: ReturnType<typeof evaluateFanAtAxialVelocity>;
+  isFreeDeliveryZone: boolean;
   shaftPowerOpW: number;
   electricalPowerW: number;
   current12VA: number;
+  bladePassingFreqHz: number;
+  rsiGcd: number;
+  rsiPenaltyDbA: number;
   noiseDbA: number;
   noiseLabel: 'Senyap' | 'Sederhana' | 'Bising' | 'Sangat Bising';
   finHeightMm: number;
@@ -45,9 +60,14 @@ interface CorePointSolve {
   flowRegime: 'Laminar' | 'Peralihan' | 'Gelora';
   convectionHLocal: number;
   convectionHEff: number;
+  convectionHImpingement: number;
+  impingementHeatSharePct: number;
+  hubShadowPct: number;
   finEfficiencyPct: number;
   airTempRiseC: number;
   airOutletTempC: number;
+  airChannelTempRiseC: number;
+  airChannelOutletTempC: number;
   rTim: number;
   rSpread: number;
   rBase1D: number;
@@ -62,7 +82,12 @@ interface CorePointSolve {
 }
 
 /**
- * Penyelesai titik tunggal (digunakan oleh penyelesai utama, Fin Sweep & RPM Sweep)
+ * Penyelesai titik tunggal v4.1:
+ * - Lengkung P-Q Hibrid (BEM + Pam Emparan) tanpa artifak double-hump
+ * - Model Perolakan Dua-Zon: h_channel (Teertstra + reach decay) & h_impingement (Martin anulus + hub shadow)
+ * - Dwi-Suhu Udara Keluar: Tout campuran pukal (Q_fan) vs Tout celah sirip (Q_channel)
+ * - Rintangan Penyebaran Lee-Song-Au dengan nombor Biot berwajaran keseluruhan tapak
+ * - Pembetulan Akustik RSI berasaskan kelegaan hujung (tipClearance) & faktor fasa GCD(B, N)
  */
 function solveSinglePoint(
   params: SlimCoolerParams,
@@ -78,8 +103,10 @@ function solveSinglePoint(
   const tFin = params.finThicknessMm;
   const N = params.finCount;
 
+  const rHub = params.hubRadiusMm;
+  const rTip = rHub + params.bladeSpanMm;
   const rPocket = fan.pocketDiameterMm / 2;
-  const rHubBoss = Math.max(6, params.hubRadiusMm * 0.78);
+  const rHubBoss = Math.max(6, rHub * 0.78);
 
   // 1. Geometri Sirip & Laluan Keluar Peka Topologi
   let finGapMm = 2.0;
@@ -108,7 +135,6 @@ function solveSinglePoint(
 
     finMetalVolMm3 = totalFinLengthMm * tFin * finH;
     const openFraction = Math.min(0.88, finGapMm / (finGapMm + tFin));
-    // Square pocket: sirip selari menghalang sisi ±X; ~64% perimeter menyuap saluran ±Z
     exitFlowAreaM2 = Math.max(
       1.0e-4,
       ((2 * Math.PI * rPocket * finH) / 1e6) * openFraction * 0.64
@@ -126,7 +152,6 @@ function solveSinglePoint(
     finMetalVolMm3 = totalFinLengthMm * tFin * finH;
 
     const openFraction = Math.min(0.88, finGapMm / (finGapMm + tFin));
-    // Radial: laluan keluar simetri 360° penuh (~92% efektif)
     exitFlowAreaM2 = Math.max(
       1.0e-4,
       ((2 * Math.PI * rPocket * finH) / 1e6) * openFraction * 0.92
@@ -137,11 +162,21 @@ function solveSinglePoint(
 
   const finSidesAreaMm2 = 2 * totalFinLengthMm * finH;
   const finTopAreaMm2 = totalFinLengthMm * tFin;
-  const exposedBaseAreaMm2 = Math.max(
+
+  // Pemisahan Luas Tapak Terdedah kepada Dua Zon:
+  // Zon 1: Lantai Poket Anulus di bawah bilah (r_hubBoss < r <= r_pocket)
+  const annulusAreaMm2 = Math.max(
     0,
-    baseAreaMm2 - totalFinLengthMm * tFin - Math.PI * rHubBoss * rHubBoss
+    Math.PI * (rPocket * rPocket - rHubBoss * rHubBoss)
   );
-  const surfaceAreaCm2 = (finSidesAreaMm2 + finTopAreaMm2 + exposedBaseAreaMm2) / 100;
+  // Zon 2: Lantai Saluran Sirip di luar poket
+  const channelBaseAreaMm2 = Math.max(
+    0,
+    baseAreaMm2 - totalFinLengthMm * tFin - Math.PI * rPocket * rPocket
+  );
+
+  const surfaceAreaCm2 =
+    (finSidesAreaMm2 + finTopAreaMm2 + annulusAreaMm2 + channelBaseAreaMm2) / 100;
 
   const baseVolMm3 =
     baseAreaMm2 * tb + Math.PI * rHubBoss * rHubBoss * Math.min(5, finH * 0.25);
@@ -157,7 +192,6 @@ function solveSinglePoint(
   const rLamCh =
     (24 * AIR_MU * avgFlowPathM) / Math.max(1e-10, dhM * dhM * exitFlowAreaM2);
 
-  // Laluan pintas atas (udara terpantul keluar di atas poket apabila celah sirip tercekik)
   const bypassAreaM2 = Math.max(1.0e-4, fan.sweptAreaM2 * 0.28);
   const kBypass = (6.5 * 0.5 * AIR_DENSITY) / (bypassAreaM2 * bypassAreaM2);
 
@@ -225,14 +259,26 @@ function solveSinglePoint(
   const opStaticPressurePa = opSys.dpSys;
   const opChannelVelocityMs = opChannelFlowM3s / Math.max(1e-5, exitFlowAreaM2);
 
-  // 4. Kuasa Elektrik 12V & Akustik
+  // Kesan zon hampir aliran bebas (alpha negatif pada titik operasi)
+  const isFreeDeliveryZone =
+    !opBem.hasStall && (opBem.minAlphaDeg < -0.5 || opFlowM3s / qMaxM3s > 0.88);
+
+  // 4. Kuasa Elektrik 12V & Akustik (dengan Pembetulan RSI: tipClearance + GCD(B, N))
   const shaftPowerOpW = opBem.shaftPowerW;
   const electricalPowerW = 0.25 + shaftPowerOpW / 0.58;
   const current12VA = electricalPowerW / 12.0;
 
+  const bladePassingFreqHz = (params.rpm / 60) * params.bladeCount;
+  const rsiGcd = calcGcd(params.bladeCount, params.finCount);
+  const clearProx = Math.max(0, Math.min(1.5, (2.5 - params.tipClearanceMm) / 1.5));
+  const syncPen =
+    rsiGcd === 1 ? 0.45 : Math.min(3.2, 0.9 + 0.55 * Math.log2(rsiGcd));
+  const rsiPenaltyDbA = clearProx * syncPen;
+
   const rawDbA =
     25.0 +
     48.0 * Math.log10(Math.max(0.25, fan.tipSpeedMs / 8.0)) +
+    rsiPenaltyDbA +
     (opBem.hasStall ? 3.5 : 0);
   const noiseDbA = Math.min(68, Math.max(16, rawDbA));
 
@@ -241,7 +287,7 @@ function solveSinglePoint(
   else if (noiseDbA >= 36) noiseLabel = 'Bising';
   else if (noiseDbA >= 29) noiseLabel = 'Sederhana';
 
-  // 5. Enjin Pemindahan Haba (Teertstra + Reach Decay + ε-NTU + Lee-Song-Au Spreading)
+  // 5. Enjin Pemindahan Haba Dua-Zon (h_channel + h_impingement Anulus)
   const reynoldsNumber = (AIR_DENSITY * opChannelVelocityMs * dhM) / AIR_MU;
   const flowRegime: 'Laminar' | 'Peralihan' | 'Gelora' =
     reynoldsNumber > 4000
@@ -250,6 +296,22 @@ function solveSinglePoint(
       ? 'Peralihan'
       : 'Laminar';
 
+  // Zon 1: Hentaman Anulus Lantai Poket (Martin-inspired + Faktor Teduhan Hab)
+  const hubShadowFrac = Math.pow(rHub / Math.max(1, rTip), 2);
+  const hubShadowPct = hubShadowFrac * 100;
+  const dJetM = Math.max(0.008, 2 * (params.bladeSpanMm / 1000));
+  const reJet = (AIR_DENSITY * opAxialVelocityMs * dJetM) / AIR_MU;
+  const nuImp =
+    0.42 *
+    Math.pow(Math.max(50, reJet), 0.62) *
+    Math.pow(AIR_PR, 0.42) *
+    (1 - 0.55 * hubShadowFrac);
+  const convectionHImpingement = Math.min(
+    220,
+    Math.max(12, (nuImp * AIR_K) / dJetM)
+  );
+
+  // Zon 2: Saluran Sirip (Korelasi Teertstra Developing Flow + Reach Decay)
   const reB = (AIR_DENSITY * opChannelVelocityMs * finGapM) / AIR_MU;
   const reStar = Math.max(0.01, reB * (finGapM / avgFlowPathM));
   const termDev = Math.pow((reStar * AIR_PR) / 2.0, -3);
@@ -268,37 +330,46 @@ function solveSinglePoint(
 
   const convectionHLocal = Math.min(
     260,
-    Math.max(8, (Math.max(nuLam, nuTurb) * 1.12 * AIR_K) / Math.max(1e-4, finGapM))
+    Math.max(8, (Math.max(nuLam, nuTurb) * 1.1 * AIR_K) / Math.max(1e-4, finGapM))
   );
 
-  // Kecekapan capaian aliran udara (mengesan zon mati pada tapak gergasi vs kipas kecil)
   const rEqBaseMm = Math.sqrt(baseAreaMm2 / Math.PI);
   const reachRatio = rEqBaseMm / Math.max(15, rPocket * 1.45);
   const flowUtil = reachRatio <= 1 ? 1 : 1 / Math.pow(reachRatio, 0.68);
   const airflowReachUtilPct = flowUtil * 100;
   const convectionHEff = convectionHLocal * flowUtil;
 
-  // Kecekapan sirip
-  const mFin = Math.sqrt((2 * convectionHEff) / Math.max(1e-4, mat.kThermal * (tFin / 1000)));
+  const mFin = Math.sqrt(
+    (2 * convectionHEff) / Math.max(1e-4, mat.kThermal * (tFin / 1000))
+  );
   const mL = mFin * finHM;
   const finEff = mL > 0.01 ? Math.tanh(mL) / mL : 1.0;
 
-  const aEffM2 = Math.max(
+  const aAnnulusM2 = annulusAreaMm2 / 1e6;
+  const aChEffM2 = Math.max(
     1e-4,
-    (exposedBaseAreaMm2 + finEff * (finSidesAreaMm2 + finTopAreaMm2)) / 1e6
+    (channelBaseAreaMm2 + finEff * (finSidesAreaMm2 + finTopAreaMm2)) / 1e6
   );
 
-  // ε-NTU menggunakan aliran saluran sebenar (aliran pintas atas tidak menyejukkan sirip!)
+  // Penggandingan Dua-Zon ke dalam ε-NTU: UA_tot = h_imp*A_annulus + h_ch*A_ch,eff
+  const uaImp = convectionHImpingement * aAnnulusM2;
+  const uaCh = convectionHEff * aChEffM2;
+  const uaTot = uaImp + uaCh;
+  const impingementHeatSharePct = (uaImp / Math.max(1e-6, uaTot)) * 100;
+
   const mDotCh = Math.max(1e-5, AIR_DENSITY * opChannelFlowM3s);
   const cAirCh = mDotCh * AIR_CP;
-  const ntu = (convectionHEff * aEffM2) / cAirCh;
+  const ntu = uaTot / cAirCh;
   const rConvCal = 1 / Math.max(1e-4, cAirCh * (1 - Math.exp(-ntu)));
 
-  // Kenaikan suhu udara pukal keseluruhan kipas
-  const airTempRiseC = params.tdpWatts / (Math.max(1e-5, AIR_DENSITY * opFlowM3s) * AIR_CP);
+  // Dwi-Suhu Udara Keluar (Campuran Pukal vs Celah Sirip)
+  const airTempRiseC =
+    params.tdpWatts / (Math.max(1e-5, AIR_DENSITY * opFlowM3s) * AIR_CP);
   const airOutletTempC = params.ambientTempC + airTempRiseC;
+  const airChannelTempRiseC = params.tdpWatts / cAirCh;
+  const airChannelOutletTempC = params.ambientTempC + airChannelTempRiseC;
 
-  // Rintangan Penyebaran Analitikal Lee-Song-Au (peka saiz die, saiz tapak, tb, k_logam)
+  // Rintangan Penyebaran Analitikal Lee-Song-Au (Bi berwajaran tapak, elak bias hab)
   const aDieM2 = Math.pow(params.dieSizeMm / 1000, 2);
   const aBaseM2 = baseAreaMm2 / 1e6;
   const rSource = Math.sqrt(aDieM2 / Math.PI);
@@ -324,7 +395,7 @@ function solveSinglePoint(
   const baseEdgeTempC = params.ambientTempC + params.tdpWatts * rConvCal * 0.72;
   const thermalMarginC = params.tMaxJunctionC - junctionTempC;
 
-  // Kaedah pengilangan DFM
+  // Kaedah pengilangan DFM dinamik (berasingan sepenuhnya daripada nama aloi)
   const aspectRatio = finH / Math.max(0.35, finGapMm);
   let dfmMethod = 'Extrusion + CNC Pocket';
   if (params.materialId === 'adc12') {
@@ -350,9 +421,13 @@ function solveSinglePoint(
     bypassFractionPct,
     airflowReachUtilPct,
     opBem,
+    isFreeDeliveryZone,
     shaftPowerOpW,
     electricalPowerW,
     current12VA,
+    bladePassingFreqHz,
+    rsiGcd,
+    rsiPenaltyDbA,
     noiseDbA,
     noiseLabel,
     finHeightMm: finH,
@@ -364,9 +439,14 @@ function solveSinglePoint(
     flowRegime,
     convectionHLocal,
     convectionHEff,
+    convectionHImpingement,
+    impingementHeatSharePct,
+    hubShadowPct,
     finEfficiencyPct: finEff * 100,
     airTempRiseC,
     airOutletTempC,
+    airChannelTempRiseC,
+    airChannelOutletTempC,
     rTim,
     rSpread,
     rBase1D,
@@ -382,12 +462,12 @@ function solveSinglePoint(
 }
 
 /**
- * Enjin Fizik Utama (Satu Sumber Kebenaran untuk 3D, Graf 2D, Naratif, & Laporan HTML)
+ * Enjin Fizik Utama v4.1 (Satu Sumber Kebenaran untuk 3D, Graf 2D, Naratif, & Laporan HTML)
  */
 export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResult {
   const core = solveSinglePoint(params, true);
 
-  // Sapuan Bilangan Sirip (untuk graf lengkung-U pengoptimuman pada Tab 1)
+  // Sapuan Bilangan Sirip (Lengkung-U)
   const finSweep: FinSweepPoint[] = [];
   const minN = params.topology === 'radial' ? 16 : 10;
   const maxN = params.topology === 'radial' ? 84 : 66;
@@ -403,7 +483,7 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
     });
   }
 
-  // Sapuan RPM Operasi (dengan geometri bilah fizikal tetap pada Tab 3)
+  // Sapuan RPM Operasi (dengan geometri bilah fizikal tetap)
   const rpmSweep: RpmSweepPoint[] = [];
   const rpmList = [800, 1200, 1600, 2000, 2400, 3000, 3600, 4400, 5200, 6200];
   for (const rTest of rpmList) {
@@ -417,7 +497,7 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
     });
   }
 
-  // Diagnostik & Status Global Tunggal
+  // Diagnostik Termal & Aerodinamik
   let thermalStatus: 'optimum' | 'warning' | 'critical' = 'optimum';
   let thermalMessage = `Penyejukan stabil — Tj ${core.junctionTempC.toFixed(1)}°C (Margin +${core.thermalMarginC.toFixed(1)}°C)`;
   if (core.junctionTempC > params.tMaxJunctionC) {
@@ -428,10 +508,15 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
     thermalMessage = `Margin terma nipis (+${core.thermalMarginC.toFixed(1)}°C) — tingkatkan RPM atau luas sirip`;
   }
 
-  const aeroStatus = core.opBem.hasStall ? 'stall-risk' : 'stable';
-  const aeroMessage = core.opBem.hasStall
-    ? `Risiko stall pada titik operasi (α maks ${core.opBem.maxAlphaDeg.toFixed(1)}°) — semak twist atau RPM`
-    : `Aliran bilah stabil pada titik operasi (α maks ${core.opBem.maxAlphaDeg.toFixed(1)}°)`;
+  let aeroStatus: 'stable' | 'stall-risk' | 'free-delivery' = 'stable';
+  let aeroMessage = `Aliran bilah stabil (α = ${core.opBem.minAlphaDeg.toFixed(1)}°..${core.opBem.maxAlphaDeg.toFixed(1)}°)`;
+  if (core.opBem.hasStall) {
+    aeroStatus = 'stall-risk';
+    aeroMessage = `Risiko stall pada titik operasi (α maks ${core.opBem.maxAlphaDeg.toFixed(1)}° > 12.5°) — semak sudut twist atau rintangan`;
+  } else if (core.isFreeDeliveryZone) {
+    aeroStatus = 'free-delivery';
+    aeroMessage = `Zon Free-Delivery (α min ${core.opBem.minAlphaDeg.toFixed(1)}°) — rintangan sirip terlalu rendah berbanding sudut bilah; naikkan sasaran Vz reka bentuk`;
+  }
 
   const isHeaderOverload = core.current12VA > 1.0;
 
@@ -446,6 +531,7 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
   } else if (
     thermalStatus === 'warning' ||
     aeroStatus === 'stall-risk' ||
+    aeroStatus === 'free-delivery' ||
     core.bypassFractionPct > 45
   ) {
     globalStatus = 'warning';
@@ -453,29 +539,32 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
       globalBadgeText = `Amaran Stall · Tj ${core.junctionTempC.toFixed(1)}°C`;
     } else if (core.bypassFractionPct > 45) {
       globalBadgeText = `Sirip Tercekik (Bypass ${core.bypassFractionPct.toFixed(0)}%)`;
+    } else if (aeroStatus === 'free-delivery') {
+      globalBadgeText = `Zon Free-Delivery · Tj ${core.junctionTempC.toFixed(1)}°C`;
     } else {
       globalBadgeText = `Margin Nipis · Tj ${core.junctionTempC.toFixed(1)}°C`;
     }
   }
 
-  // Naratif Sebab-Akibat Dinamik (2–3 ayat kontekstual berfokus punca fizikal)
+  // Naratif Sebab-Akibat Dinamik
   const mat = MATERIALS[params.materialId];
   const spreadSharePct = (core.rSpread / core.rTotal) * 100;
-  const convSharePct = (core.rConvCal / core.rTotal) * 100;
   let narrativeText = '';
 
   if (core.bypassFractionPct > 45) {
-    narrativeText = `Celah sirip terlalu sempit (${core.finGapMm.toFixed(2)} mm) menyebabkan rintangan hidraulik melonjak kepada ${core.opStaticPressurePa.toFixed(1)} Pa dan ${core.bypassFractionPct.toFixed(0)}% udara terpantul keluar ke atas (bypass). Kurangkan bilangan sirip (N) atau nipiskan sirip supaya udara benar-benar menembusi saluran.`;
+    narrativeText = `Celah sirip terlalu sempit (${core.finGapMm.toFixed(2)} mm) menyebabkan rintangan hidraulik melonjak ke ${core.opStaticPressurePa.toFixed(1)} Pa dan ${core.bypassFractionPct.toFixed(0)}% udara terpantul keluar ke atas (bypass). Udara yang meredah celah sirip menjadi panas (${core.airChannelOutletTempC.toFixed(1)}°C); kurangkan bilangan sirip (N) untuk menurunkan Tj.`;
   } else if (core.opBem.hasStall) {
-    narrativeText = `Sudut serangan bilah mencecah ${core.opBem.maxAlphaDeg.toFixed(1)}° (>12.5°), menyebabkan pemisahan aliran (stall) pada rotor. Ini menurunkan kecekapan tekanan statik serta menambah penalti bunyi (+3.5 dBA) kepada ~${core.noiseDbA.toFixed(0)} dBA.`;
+    narrativeText = `Sudut serangan bilah mencecah ${core.opBem.maxAlphaDeg.toFixed(1)}° (>12.5°), menyebabkan pemisahan aliran (stall) pada rotor. Ini menurunkan aliran operasi kepada ${core.opFlowCFM.toFixed(1)} CFM serta menambah penalti bunyi (+3.5 dBA) kepada ~${core.noiseDbA.toFixed(0)} dBA.`;
+  } else if (core.isFreeDeliveryZone) {
+    narrativeText = `Rintangan sirip sangat rendah (${core.opStaticPressurePa.toFixed(1)} Pa) sehingga kipas beroperasi hampir free-delivery dengan α negatif (${core.opBem.minAlphaDeg.toFixed(1)}°). Bilah masih menghasilkan tujahan melalui kamber aerofoil, tetapi menaikkan sasaran Vz reka bentuk (Tab 2) akan mengoptimumkan sudut serangannya.`;
   } else if (spreadSharePct > 32) {
-    narrativeText = `Rintangan penyebaran haba (R_spread = ${core.rSpread.toFixed(2)} °C/W, ${spreadSharePct.toFixed(0)}% daripada jumlah) menjadi kekangan utama kerana gabungan tapak ${params.baseThicknessMm.toFixed(1)} mm (${mat.shortName}, k=${mat.kThermal} W/mK) dan cip ${params.dieSizeMm}×${params.dieSizeMm} mm. Aktifkan Peta Haba 3D untuk melihat haba tertumpu di tengah tapak.`;
+    narrativeText = `Rintangan penyebaran haba (R_spread = ${core.rSpread.toFixed(2)} °C/W, ${spreadSharePct.toFixed(0)}% daripada jumlah) menjadi kekangan utama kerana tapak ${params.baseThicknessMm.toFixed(1)} mm (${mat.shortName}, k=${mat.kThermal} W/mK) & cip ${params.dieSizeMm}×${params.dieSizeMm} mm. Aktifkan Peta Haba 3D untuk melihat haba tertumpu di tengah.`;
   } else if (core.airflowReachUtilPct < 75) {
-    narrativeText = `Tapak heatsink (${params.baseWidthMm} mm) jauh lebih lebar berbanding poket kipas (Ø${core.fan.pocketDiameterMm.toFixed(0)} mm), menyebabkan kecekapan capaian aliran di sirip luar jatuh kepada ${core.airflowReachUtilPct.toFixed(0)}%. Membesarkan tapak lagi tanpa membesarkan kipas hanya menambah jisim (${core.massGrams.toFixed(0)} g) dengan pulangan suhu yang kecil.`;
-  } else if (core.noiseDbA >= 38) {
-    narrativeText = `Pada ${params.rpm} RPM (Utip = ${core.fan.tipSpeedMs.toFixed(1)} m/s), penyejukan kuat (${core.opFlowCFM.toFixed(1)} CFM, Tj ${core.junctionTempC.toFixed(1)}°C) dicapai dengan kos akustik tinggi (~${core.noiseDbA.toFixed(0)} dBA) dan kuasa elektrik ${core.electricalPowerW.toFixed(2)} W. Semak graf sapuan RPM untuk mencari titik manis suhu vs bunyi.`;
+    narrativeText = `Tapak heatsink (${params.baseWidthMm} mm) jauh lebih lebar berbanding poket kipas (Ø${core.fan.pocketDiameterMm.toFixed(0)} mm), menurunkan kecekapan capaian aliran di sirip luar kepada ${core.airflowReachUtilPct.toFixed(0)}%. Membesarkan tapak lagi hanya menambah jisim (${core.massGrams.toFixed(0)} g) dengan pulangan suhu yang kecil.`;
+  } else if (core.rsiGcd > 1 && core.rsiPenaltyDbA >= 1.4) {
+    narrativeText = `Penyejukan stabil (Tj ${core.junctionTempC.toFixed(1)}°C; saluran ${core.convectionHEff.toFixed(0)} W/m²K + hentaman poket ${core.convectionHImpingement.toFixed(0)} W/m²K menyumbang ${core.impingementHeatSharePct.toFixed(1)}% UA). Nota akustik: GCD(${params.bladeCount},${params.finCount})=${core.rsiGcd} pada kelegaan ${params.tipClearanceMm} mm menghasilkan denyutan segerak BPF ${Math.round(core.bladePassingFreqHz)} Hz (+${core.rsiPenaltyDbA.toFixed(1)} dBA).`;
   } else {
-    narrativeText = `Sistem beroperasi secara seimbang: kipas membekalkan ${core.opFlowCFM.toFixed(1)} CFM @ ${core.opStaticPressurePa.toFixed(1)} Pa dengan aliran pintas rendah (${core.bypassFractionPct.toFixed(0)}%). Rintangan perolakan-kalorik menyumbang ${convSharePct.toFixed(0)}% (${core.rConvCal.toFixed(2)} °C/W), menghasilkan Tj ${core.junctionTempC.toFixed(1)}°C dan udara keluar ${core.airOutletTempC.toFixed(1)}°C.`;
+    narrativeText = `Sistem seimbang (${core.opFlowCFM.toFixed(1)} CFM @ ${core.opStaticPressurePa.toFixed(1)} Pa; bypass ${core.bypassFractionPct.toFixed(0)}%). Model dua-zon menggabungkan h_ch=${core.convectionHEff.toFixed(0)} & h_imp=${core.convectionHImpingement.toFixed(0)} W/m²K (${core.impingementHeatSharePct.toFixed(1)}% UA di lantai poket), menghasilkan Tj ${core.junctionTempC.toFixed(1)}°C dan udara celah ${core.airChannelOutletTempC.toFixed(1)}°C.`;
   }
 
   const topoCode = params.topology === 'radial' ? 'RAD' : 'SQP';
@@ -487,6 +576,7 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
     fan: {
       ...core.fan,
       stations: core.opBem.stations,
+      minAlphaDeg: core.opBem.minAlphaDeg,
       maxAlphaDeg: core.opBem.maxAlphaDeg,
       hasStallRisk: core.opBem.hasStall,
     },
@@ -502,9 +592,13 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
     bypassFractionPct: core.bypassFractionPct,
     airflowReachUtilPct: core.airflowReachUtilPct,
     opStalled: core.opBem.hasStall,
+    isFreeDeliveryZone: core.isFreeDeliveryZone,
     shaftPowerOpW: core.shaftPowerOpW,
     electricalPowerW: core.electricalPowerW,
     current12VA: core.current12VA,
+    bladePassingFreqHz: core.bladePassingFreqHz,
+    rsiGcd: core.rsiGcd,
+    rsiPenaltyDbA: core.rsiPenaltyDbA,
     noiseDbA: core.noiseDbA,
     noiseLabel: core.noiseLabel,
     finHeightMm: core.finHeightMm,
@@ -516,9 +610,14 @@ export function solveCoupledSystem(params: SlimCoolerParams): CoupledThermalResu
     flowRegime: core.flowRegime,
     convectionHLocal: core.convectionHLocal,
     convectionHEff: core.convectionHEff,
+    convectionHImpingement: core.convectionHImpingement,
+    impingementHeatSharePct: core.impingementHeatSharePct,
+    hubShadowPct: core.hubShadowPct,
     finEfficiencyPct: core.finEfficiencyPct,
     airTempRiseC: core.airTempRiseC,
     airOutletTempC: core.airOutletTempC,
+    airChannelTempRiseC: core.airChannelTempRiseC,
+    airChannelOutletTempC: core.airChannelOutletTempC,
     breakdown: {
       rTim: core.rTim,
       rSpread: core.rSpread,
